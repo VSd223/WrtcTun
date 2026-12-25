@@ -1,36 +1,68 @@
+<div align="center">
+
 # WrtcTun — WebRTC & ASTP Transport Framework
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Go](https://img.shields.io/badge/Core-Go%201.27-00ADD8.svg)](core/go.mod)
-[![Android](https://img.shields.io/badge/Android-API%2024%2B%20(7.0%E2%80%9315)-3DDC84.svg)](android/app/build.gradle.kts)
+**Отказоустойчивый L3/TUN и Proxy транспортный фреймворк с многопоточной агрегацией каналов**
 
-**WrtcTun** — исследовательский и административный сетевой фреймворк с открытым исходным кодом для построения отказоустойчивых зашифрованных L3/TUN-туннелей поверх WebRTC (DTLS-SRTP), TURN-релеев и прямых UDP/TCP-каналов с многопоточной агрегацией (ASTP).
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg?style=for-the-badge)](LICENSE)
+[![Go](https://img.shields.io/badge/Core-Go%201.27-00ADD8.svg?style=for-the-badge&logo=go&logoColor=white)](core/go.mod)
+[![Rust](https://img.shields.io/badge/PC%20Client-Rust%20%2B%20egui-DEA584.svg?style=for-the-badge&logo=rust&logoColor=black)](pc-client/Cargo.toml)
+[![Android](https://img.shields.io/badge/Android-API%2024%2B%20(7.0%E2%80%9315)-3DDC84.svg?style=for-the-badge&logo=android&logoColor=white)](android/app/build.gradle.kts)
+
+[Скачать релиз (Android & Windows)](https://github.com/VSd223/WrtcTun/releases/latest) • [Возможности](#-возможности) • [Скриншоты](#-скриншоты) • [Сборка](#-сборка-из-исходников) • [Лицензия](#-лицензия-gnu-gplv3)
+
+</div>
+
+---
+
+**WrtcTun** — исследовательский и административный сетевой фреймворк с открытым исходным кодом для построения зашифрованных L3/TUN- и SOCKS5/HTTP-туннелей поверх WebRTC (DTLS-SRTP), TURN-релеев и прямых UDP/TCP-каналов с многопоточной агрегацией (ASTP).
 
 > [!NOTE]
 > **Назначение проекта:** проект разработан исключительно для **тестирования NAT-traversal, агрегации медиа-каналов, удалённого администрирования лабораторных/корпоративных стендов и исследования протоколов WebRTC/ICE/TURN**. Проект **не предназначен** для обхода государственных блокировок или нарушения законодательства.
 
 ---
 
-## Возможности
+## 📸 Скриншоты
 
-- **Мультипротокольное ядро (Go):**
-  - `turn_direct` — агрегация до 36 параллельных TURN-воркеров (UDP/TCP) с шифрованием ASTP.
-  - `tcp_direct` — низколатентный прямой TCP-канал.
-  - `media_video` / `ws` / `auto` — инкапсуляция трафика в WebRTC RTP/VP8 и DataChannel/WS.
-  - Встроенный локальный DNS-фильтр рекламы/телеметрии (`-adblock`) без сторонних зависимостей.
-- **Серверная 3x-UI веб-панель (`:8088`):**
-  - Мониторинг CPU %, RAM (MB / %), аптайма и стабильности соединений в реальном времени.
-  - Живой график скорости Uplink/Downlink (KB/s, Mbps), счётчик активных клиентов и воркеров.
-  - Управление NAT/Port-Hopping, перенаправлением выхода (WARP / Xray JSON) и логами ядра.
-- **Android-клиент (Jetpack Compose, Android 7.0+ / API 24+):**
-  - Поддержка как новых (`arm64-v8a`, `x86_64`), так и старых устройств (`armeabi-v7a`, `x86`), плюс универсальный APK.
-  - Управление профилями (импорт/экспорт URI и JSON), реальный HTTP-пинг через фоновый туннель.
-  - Раздельное туннелирование (Blacklist / Whitelist приложений, локальные подсети, автообновляемые списки).
-  - Экспорт логов в `.txt` и встроенный SSH-деплой серверного ядра.
+### ПК версия (Windows — Rust UI + Go Core)
+
+| Главный экран (Туннель) | Управление профилями |
+| :---: | :---: |
+| ![WrtcTun PC Tunnel](docs/screenshots/pc-tunnel.png) | ![WrtcTun PC Profiles](docs/screenshots/pc-profiles.png) |
+
+### Мобильная версия (Android — Jetpack Compose)
+
+<div align="center">
+  <img src="docs/screenshots/android-tunnel.png" alt="WrtcTun Android" width="320" />
+</div>
 
 ---
 
-## Структура репозитория
+## ✨ Возможности
+
+| Компонент | Ключевые функции |
+| :--- | :--- |
+| **Ядро (Go)** | • `turn_direct` — агрегация до **36** параллельных TURN-воркеров (UDP/TCP) с шифрованием ASTP<br>• `media_video` / `ws` / `ws_turbo` / `split_ws` / `auto` — инкапсуляция в WebRTC RTP/VP8 и DataChannel/WS<br>• Встроенный локальный DNS-фильтр рекламы и телеметрии (`-adblock`) без сторонних зависимостей |
+| **ПК-клиент (Rust)** | • Режим **TUN (Wintun)** для всего трафика и **Proxy (SOCKS5/HTTP)** с системным прокси<br>• Современный безрамочный интерфейс с 4 темами, 3D-сферой частиц, Jelly-слайдером и управлением с клавиатуры<br>• Импорт/экспорт профилей (`wrtctun://`, JSON), встроенный редактор профилей и SSH-деплой на VPS |
+| **Android-клиент (Kotlin)** | • Поддержка новых (`arm64-v8a`, `x86_64`) и старых устройств (`armeabi-v7a`, `x86`), плюс универсальный APK<br>• Раздельное туннелирование (Blacklist / Whitelist приложений, локальные подсети, автообновляемые списки)<br>• Реальный HTTP-пинг через фоновый туннель, экспорт логов в `.txt`, встроенный SSH-деплой и автообновление |
+| **Серверная 3x-UI панель** | • Мониторинг CPU %, RAM, аптайма и стабильности соединений в реальном времени<br>• Живой график скорости Uplink/Downlink, управление профилями с лимитом трафика/дней и выходом (WARP / Xray) |
+
+---
+
+## 📥 Установка готовых сборок
+
+Скачайте архив или APK со страницы [Releases](https://github.com/VSd223/WrtcTun/releases/latest):
+
+- **Windows (x64):** `WrtcTun-PC-Windows-x64.zip` — распакуйте в любую папку и запустите `wrtctun-pc.exe` (для режима **TUN** требуется запуск от имени администратора; режим **Proxy** работает без прав администратора).
+- **Android (7.0+ / API 24+):**
+  - `app-arm64-v8a-release.apk` — современные 64-битные ARM-смартфоны (рекомендуется)
+  - `app-armeabi-v7a-release.apk` — старые 32-битные ARM-устройства
+  - `app-x86_64-release.apk` / `app-x86-release.apk` — x86/x86_64 планшеты и эмуляторы
+  - `app-universal-release.apk` — единый универсальный APK для любых устройств
+
+---
+
+## 📁 Структура репозитория
 
 ```text
 WrtcTun/
@@ -38,52 +70,57 @@ WrtcTun/
 │   ├── cmd/client/        # Клиентское ядро (Android libclient.so / Desktop CLI)
 │   ├── cmd/server/        # Серверное ядро + 3x-UI веб-панель (:8088)
 │   └── pkg/               # Пакеты: config, deploy, proto, providers, tunnel, wrtc, xmpp
+├── pc-client/             # Исходный код ПК-клиента (Rust + egui/eframe)
+│   ├── src/               # Модули интерфейса, runner ядра, модели конфигов
+│   └── assets/            # Иконка приложения
 ├── android/               # Android-клиент (Kotlin + Jetpack Compose)
+├── docs/screenshots/      # Скриншоты ПК и Android версий
 ├── scripts/               # Скрипты сборки ядер под все платформы
 │   ├── build-cores.ps1    # Windows PowerShell (Linux/Win/macOS + Android 4 ABI)
 │   └── build-cores.sh     # Linux/macOS Bash
 ├── LICENSE                # GNU General Public License v3.0 (GPLv3)
+├── NOTICE                 # Уведомление об авторстве
 └── README.md
 ```
 
 ---
 
-## Сборка ядер (Client & Server)
+## 🛠 Сборка из исходников
 
-### 1. Сборка серверного и клиентского ядер под все платформы
+### 1. Сборка серверного и клиентского ядер (Go)
 
 Скрипт собирает бинарники в `dist/core/server/<os>-<arch>/` и `dist/core/client/<os>-<arch>/`, а также нативные библиотеки `libclient.so` для Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`):
 
-**Windows (PowerShell):**
 ```powershell
+# Windows (PowerShell)
 .\scripts\build-cores.ps1
 ```
 
-**Linux / macOS:**
 ```bash
+# Linux / macOS
 chmod +x scripts/build-cores.sh
 ./scripts/build-cores.sh
 ```
 
-Поддерживаемые серверные цели:
-- `linux/amd64`, `linux/arm64`, `linux/386`
-- `windows/amd64`
-- `darwin/amd64`, `darwin/arm64`
+### 2. Сборка ПК-клиента (Windows / Rust)
 
-### 2. Сборка Android APK (для всех архитектур + универсальный)
+```powershell
+cd core
+go build -ldflags="-s -w" -o ..\pc-client\wrtctun-core.exe .\cmd\client
+cd ..\pc-client
+cargo build --release
+```
+
+### 3. Сборка Android APK
 
 ```bash
 cd android
 ./gradlew assembleRelease --no-daemon
 ```
 
-На выходе в `android/app/build/outputs/apk/release/` формируются:
-- `app-arm64-v8a-release.apk` — современные 64-битные ARM-устройства
-- `app-armeabi-v7a-release.apk` — старые 32-битные ARM-устройства
-- `app-x86_64-release.apk` / `app-x86-release.apk` — x86/x86_64 планшеты и эмуляторы
-- `app-universal-release.apk` — единый универсальный APK для любых устройств (Android 7.0+)
+Готовые APK сохраняются в `android/app/build/outputs/apk/release/`.
 
-### 3. Тестирование ядра
+### 4. Тестирование ядра
 
 ```bash
 cd core
@@ -92,11 +129,11 @@ go test -count=1 ./pkg/...
 
 ---
 
-## Лицензия и политика использования (GNU GPLv3)
+## 📜 Лицензия (GNU GPLv3)
 
 Этот проект распространяется под лицензией **GNU General Public License v3.0 (GPLv3)** с дополнительным требованием сохранения авторства (**Section 7b**) — см. [`LICENSE`](LICENSE) и [`NOTICE`](NOTICE).
 
-- Любое использование, модификация или распространение исходного кода и скомпилированных бинарных файлов (включая APK, серверные бинарники и производные проекты) **обязывает** автора производной работы:
+- Любое использование, модификация или распространение исходного кода и скомпилированных бинарных файлов (включая APK, ПК-сборки, серверные бинарники и производные проекты) **обязывает** автора производной работы:
   1. Предоставить полный исходный код всех изменений в открытом доступе под лицензией **GPLv3**.
   2. Сохранить уведомления об авторских правах (`NOTICE`, `LICENSE`) в репозитории и видимое указание создателя проекта в интерфейсе (в настройках приложения и в футере веб-панели).
 - Закрытое (проприетарное) распространение или удаление указания автора является **прямым нарушением условий лицензии GPLv3**.

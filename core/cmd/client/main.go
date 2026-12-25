@@ -106,14 +106,40 @@ func main() {
 	srvMode := flag.String("srv-mode", "all", "Server mode for deploy: all | turn_direct | sfu")
 	deployPanel := flag.Bool("panel", true, "Install web panel on :8088")
 	adBlock := flag.Bool("adblock", false, "Enable local DNS adblock on TUN")
+	socksListen := flag.String("socks-listen", "127.0.0.1:10808", "Local SOCKS5 listen addr for -mode proxy")
+	httpListen := flag.String("http-listen", "127.0.0.1:10809", "Local HTTP proxy listen addr for -mode proxy")
 	flag.Parse()
 
-	wrapTun := func(f *os.File) tunnel.TunIO {
-		var t tunnel.TunIO = tunnel.NewFileTunIO(f)
+	wrapTunIO := func(t tunnel.TunIO) tunnel.TunIO {
 		if *adBlock {
-			t = tunnel.WrapAdBlockTunIO(t)
+			return tunnel.WrapAdBlockTunIO(t)
 		}
 		return t
+	}
+	openClientTun := func(ctx context.Context, ip, dns string, mtu int) (tunnel.TunIO, error) {
+		switch strings.ToLower(strings.TrimSpace(*connMode)) {
+		case "proxy":
+			t, err := tunnel.StartDesktopProxy(ctx, ip, dns, mtu, *socksListen, *httpListen)
+			if err != nil {
+				return nil, err
+			}
+			return wrapTunIO(t), nil
+		case "tun":
+			t, err := tunnel.OpenDesktopTun(ip, dns, mtu, *serverUDP)
+			if err != nil {
+				return nil, err
+			}
+			return wrapTunIO(t), nil
+		default:
+			if *tunFdSock == "" {
+				return nil, fmt.Errorf("-tun-fd-sock is required in rawtun mode")
+			}
+			f, err := tunnel.RecvTunFD(*tunFdSock)
+			if err != nil {
+				return nil, err
+			}
+			return wrapTunIO(tunnel.NewFileTunIO(f)), nil
+		}
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -480,14 +506,7 @@ func main() {
 		err := tunnel.RunTCPDirectClient(ctx, *password, tcpAddr, *deviceID, numWorkers, func(ip, dns string, mtu int) (tunnel.TunIO, error) {
 			fmt.Printf("RAWCONF|%s|%s|%d\n", ip, dns, mtu)
 			fmt.Println("STATE|connected")
-			if *tunFdSock == "" {
-				return nil, fmt.Errorf("-tun-fd-sock is required in rawtun mode")
-			}
-			f, err := tunnel.RecvTunFD(*tunFdSock)
-			if err != nil {
-				return nil, err
-			}
-			return wrapTun(f), nil
+			return openClientTun(ctx, ip, dns, mtu)
 		}, &tdStats)
 		if err != nil && ctx.Err() == nil {
 			fmt.Printf("STATE|error|%v\n", err)
@@ -531,14 +550,7 @@ func main() {
 		err := tunnel.RunTurnDirectClient(ctx, *roomURL, *password, *serverUDP, *deviceID, *turnProto, numWorkers, cfg, func(ip, dns string, mtu int) (tunnel.TunIO, error) {
 			fmt.Printf("RAWCONF|%s|%s|%d\n", ip, dns, mtu)
 			fmt.Println("STATE|connected")
-			if *tunFdSock == "" {
-				return nil, fmt.Errorf("-tun-fd-sock is required in rawtun mode")
-			}
-			f, err := tunnel.RecvTunFD(*tunFdSock)
-			if err != nil {
-				return nil, err
-			}
-			return wrapTun(f), nil
+			return openClientTun(ctx, ip, dns, mtu)
 		}, &tdStats, rebindCh)
 		if err != nil && ctx.Err() == nil {
 			fmt.Printf("STATE|error|%v\n", err)
@@ -690,24 +702,21 @@ func main() {
 					if idx == 0 {
 						if directFileTun == nil && sharedMux == nil && directSplitTun == nil {
 							fmt.Println("STATE|connected")
-							if *tunFdSock == "" {
-								return nil, fmt.Errorf("-tun-fd-sock is required in rawtun mode")
-							}
-							f, err := tunnel.RecvTunFD(*tunFdSock)
+							baseTun, err := openClientTun(ctx, auth.TunIP, auth.DNS, auth.MTU)
 							if err != nil {
 								return nil, err
 							}
 							if numWorkers == 1 {
-								directFileTun = wrapTun(f)
+								directFileTun = baseTun
 								muxOnce.Do(func() { close(muxReady) })
 								return noCloseTunIO{TunIO: directFileTun}, nil
 							}
 							if isSplit {
-								directSplitTun = wrapTun(f)
+								directSplitTun = baseTun
 								muxOnce.Do(func() { close(muxReady) })
 								return noCloseTunIO{TunIO: directSplitTun}, nil
 							}
-							sharedMux = tunnel.NewSharedTunMux(wrapTun(f), numWorkers)
+							sharedMux = tunnel.NewSharedTunMux(baseTun, numWorkers)
 							for w := 1; w < numWorkers; w++ {
 								sharedMux.SetWorkerActive(w, false)
 							}

@@ -26,5 +26,9 @@ core/server.exe
 core/bin/
 core/jniLibs/
 dist/
+pc-client/target/
+pc-client/*.exe
+pc-client/*.dll
+pc-client/wrtctun-server-*
 android/app/src/main/jniLibs/**/*.so
 android/app/src/main/assets/wrtctun-server-linux-amd64
