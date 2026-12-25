@@ -1,0 +1,11 @@
+[package]
+name = "wrtctun-setup"
+version = "1.0.0"
+edition = "2021"
+description = "WrtcTun PC Installer (Windows x64)"
+
+[dependencies]
+eframe = "0.29.1"
+egui = "0.29.1"
+flate2 = "1.0"
+image = { version = "0.25", default-features = false, features = ["png"] }

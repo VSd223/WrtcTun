@@ -27,6 +27,8 @@ core/bin/
 core/jniLibs/
 dist/
 pc-client/target/
+pc-client/setup/target/
+pc-client/setup/payload/
 pc-client/*.exe
 pc-client/*.dll
 pc-client/wrtctun-server-*
