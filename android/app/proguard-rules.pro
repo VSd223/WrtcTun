@@ -1,0 +1,2 @@
+-keep class com.wrtctun.client.** { *; }
+-dontwarn java.lang.invoke.**

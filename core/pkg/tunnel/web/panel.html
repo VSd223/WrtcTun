@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>WrtcTun — 3x-UI Panel</title>
+<style>
+  :root{--bg:#0b0f17;--side:#111722;--card:#151c28;--card2:#0f1520;--border:#233044;--txt:#e6edf3;--muted:#8b9bb4;--acc:#00b4d8;--ok:#10b981;--warn:#f59e0b;--err:#ef4444}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(circle at 20% 0%,#12233a 0%,var(--bg) 55%);color:var(--txt);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+  .layout{display:flex;min-height:100vh}
+  .sidebar{width:236px;background:var(--side);border-right:1px solid var(--border);padding:18px 14px;display:flex;flex-direction:column;gap:8px;flex-shrink:0;position:sticky;top:0;height:100vh}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 6px 14px;border-bottom:1px solid var(--border);margin-bottom:6px}
+  .logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,var(--ok),var(--acc));display:grid;place-items:center;font-weight:900;color:#05131a;font-size:15px;flex-shrink:0}
+  .btitle{font-weight:800;font-size:16px}.bsub{font-size:11px;color:var(--muted)}
+  .navlist{display:flex;flex-direction:column;gap:6px}
+  .navbtn{background:transparent;color:var(--muted);border:1px solid transparent;border-radius:10px;padding:10px 12px;text-align:left;font-weight:600;font-size:13px;cursor:pointer;display:flex;align-items:center;gap:9px;transition:.15s;white-space:nowrap}
+  .navbtn:hover{background:#192233;color:var(--txt)}
+  .navbtn.active{background:rgba(0,180,216,.14);color:#38bdf8;border-color:rgba(0,180,216,.35)}
+  .main{flex:1;padding:18px;max-width:1240px;margin:0 auto;width:100%;display:grid;gap:14px;align-content:start;min-width:0}
+  .topbar{background:linear-gradient(135deg,#162032,#121926);border:1px solid var(--border);border-radius:16px;padding:14px 18px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
+  .pills{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .pill{background:#0b1320;border:1px solid var(--border);padding:5px 11px;border-radius:99px;font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px;box-shadow:0 6px 22px rgba(0,0,0,.22);min-width:0}
+  h2{margin:0 0 12px;font-size:13px;font-weight:700;color:#7dd3fc;text-transform:uppercase;letter-spacing:.6px}
+  .gauges{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:12px}
+  .gcard{background:var(--card2);border:1px solid var(--border);border-radius:14px;padding:14px;display:flex;align-items:center;gap:14px}
+  .gsvg{width:64px;height:64px;flex-shrink:0}
+  .gt{font-size:11px;color:var(--muted);text-transform:uppercase}.gv{font-size:20px;font-weight:800;margin-top:2px}.gs{font-size:11px;color:var(--muted);margin-top:2px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin-top:12px}
+  .stat{background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:12px}
+  .k{font-size:11px;color:var(--muted);word-break:break-word}.v{font-size:16px;font-weight:700;margin-top:4px;word-break:break-word}
+  .tbl-wrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:13px;min-width:640px}
+  th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
+  th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase}
+  input,select,textarea,button{background:var(--card2);color:var(--txt);border:1px solid #334155;border-radius:10px;padding:9px 12px;font-size:13px}
+  textarea{width:100%;min-height:86px;font-family:ui-monospace,monospace;font-size:12px}
+  button{background:linear-gradient(135deg,#06b6d4,#0891b2);color:#04131a;font-weight:700;border:none;cursor:pointer;transition:.15s;min-height:38px}
+  button:hover{filter:brightness(1.08)}
+  button.sec{background:#1e293b;color:var(--txt);border:1px solid #334155}
+  button.okbtn{background:var(--ok);color:#04131a}
+  button.warnbtn{background:var(--warn);color:#111827}
+  button.del{background:var(--err);color:#fff;padding:6px 10px;font-size:12px}
+  button.sm{padding:6px 10px;font-size:12px;min-height:32px}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .formgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+  label{display:grid;gap:4px;font-size:11px;color:var(--muted);font-weight:600}
+  code{font-family:ui-monospace,monospace;font-size:12px;color:#93c5fd;word-break:break-all}
+  .badge{padding:3px 9px;border-radius:99px;font-size:11px;font-weight:700;display:inline-block}
+  .b-ok{background:rgba(16,185,129,.16);color:#34d399;border:1px solid rgba(16,185,129,.35)}
+  .b-warn{background:rgba(245,158,11,.16);color:#fbbf24;border:1px solid rgba(245,158,11,.35)}
+  .b-err{background:rgba(239,68,68,.16);color:#f87171;border:1px solid rgba(239,68,68,.35)}
+  .prog{width:100%;height:6px;background:#1e293b;border-radius:99px;overflow:hidden;margin-top:4px}
+  .prog>div{height:100%;background:linear-gradient(90deg,var(--ok),var(--acc))}
+  .logs{background:#070a10;border:1px solid var(--border);border-radius:12px;padding:12px;font-family:ui-monospace,monospace;font-size:11px;max-height:280px;overflow-y:auto;white-space:pre-wrap;word-break:break-word;color:#cbd5e1}
+  svg.chart{width:100%;height:145px;background:var(--card2);border:1px solid var(--border);border-radius:12px;display:block}
+  .tab{display:none;gap:14px}.tab.active{display:grid}
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.68);display:none;place-items:center;padding:12px;z-index:99}
+  .modal{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px;max-width:560px;width:100%;max-height:92vh;overflow-y:auto;display:grid;gap:12px}
+  .footer{text-align:center;font-size:11px;color:var(--muted);padding:4px 0 8px}
+  @media(max-width:900px){
+    .layout{flex-direction:column}
+    .sidebar{width:100%;height:auto;position:sticky;top:0;z-index:50;padding:10px 12px;border-right:none;border-bottom:1px solid var(--border);gap:8px}
+    .brand{padding:0 0 8px;margin-bottom:0}
+    .navlist{flex-direction:row;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;gap:6px}
+    .navlist::-webkit-scrollbar{display:none}
+    .navbtn{padding:8px 12px;min-height:38px;flex-shrink:0}
+    .main{padding:12px}
+  }
+  @media(max-width:640px){
+    .card{padding:14px;border-radius:14px}
+    .topbar{padding:12px 14px;border-radius:14px}
+    .gauges{grid-template-columns:1fr}
+    .grid{grid-template-columns:1fr 1fr}
+    input,select,textarea{font-size:16px;min-height:42px;width:100%}
+    button{min-height:40px}
+    table.resp-tbl{min-width:0}
+    table.resp-tbl thead{display:none}
+    table.resp-tbl tbody{display:grid;gap:10px}
+    table.resp-tbl tr{display:grid;gap:6px;background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:12px}
+    table.resp-tbl td{border-bottom:none;padding:2px 0;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+    table.resp-tbl td[data-label]::before{content:attr(data-label);font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase}
+    table.resp-tbl td.actions-cell{justify-content:flex-start;padding-top:6px;border-top:1px solid var(--border)}
+    table.resp-tbl td.actions-cell::before{display:none}
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo">WT</div>
+      <div><div class="btitle">WrtcTun 3x-UI</div><div class="bsub">Server Panel</div></div>
+    </div>
+    <div class="navlist">
+      <button class="navbtn active" onclick="showTab('overview',this)">Обзор</button>
+      <button class="navbtn" onclick="showTab('clients',this)">Устройства</button>
+      <button class="navbtn" onclick="showTab('routing',this)">Маршруты и NAT</button>
+      <button class="navbtn" onclick="showTab('logs',this)">Логи</button>
+      <button class="navbtn" onclick="showTab('system',this)">Система</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div id="meta" class="k">Подключение к серверу...</div>
+      <div class="pills">
+        <div class="pill"><span class="dot" id="vpnDot"></span><span id="vpnStatusTxt">Online</span></div>
+        <div class="pill" id="usersBadge">Клиенты: 0 • Воркеры: 0</div>
+        <div class="pill" id="speedBadge">↑ 0 KB/s • ↓ 0 KB/s</div>
+      </div>
+    </div>
+
+    <section id="tab-overview" class="tab active">
+      <div class="card">
+        <h2>Мониторинг VPS и стабильность</h2>
+        <div class="gauges" id="gauges"></div>
+        <div class="grid" id="stats"></div>
+        <div style="margin-top:14px">
+          <div class="k" style="margin-bottom:6px">Живой трафик (KB/s): <span style="color:#38bdf8">● Uplink TX</span> &nbsp; <span style="color:#10b981">● Downlink RX</span></div>
+          <svg id="chart" class="chart" viewBox="0 0 600 145" preserveAspectRatio="none"></svg>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Установленные протоколы (Inbounds)</h2>
+        <div class="grid" id="installedProtos"></div>
+      </div>
+      <div class="card">
+        <h2>Подключённые сессии в реальном времени</h2>
+        <div class="tbl-wrap">
+          <table class="resp-tbl"><thead><tr><th>Client ID</th><th>TUN IP</th><th>Трафик (TX / RX)</th><th>Воркеры</th><th>Пинг / Last</th><th></th></tr></thead><tbody id="peers"></tbody></table>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-clients" class="tab">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px">
+          <h2 style="margin:0">Управление устройствами (3x-UI)</h2>
+          <button onclick="openCreateModal()">+ Создать устройство</button>
+        </div>
+        <div class="tbl-wrap">
+          <table class="resp-tbl">
+            <thead><tr><th>Устройство / ID</th><th>TUN IP</th><th>Режим / Ворк.</th><th>Потрачено / Лимит</th><th>Срок</th><th>Статус</th><th>Действия</th></tr></thead>
+            <tbody id="clientsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-routing" class="tab">
+      <div style="position:relative;border-radius:16px;overflow:hidden">
+        <div style="display:grid;gap:14px;filter:blur(2.5px);opacity:.38;pointer-events:none;user-select:none">
+          <div class="card">
+            <h2>Маршрутизация выхода (WARP / Xray → JSON)</h2>
+            <div id="upStat" class="k" style="margin-bottom:10px">Режим выхода: прямой</div>
+            <div class="row" style="margin-bottom:10px">
+              <button class="sec" onclick="up('apply_direct')">Прямой выход (Выкл)</button>
+              <button class="warnbtn" onclick="up('apply_warp')">Вкл. WARP (wgcf/warp)</button>
+            </div>
+            <textarea id="upInput" placeholder="Вставьте vless://..., trojan://..., vmess://... или готовый Xray JSON"></textarea>
+            <div class="row" style="margin-top:8px">
+              <button class="sec" onclick="up('convert')">Конвертировать в JSON</button>
+              <button onclick="up('apply_xray')">Применить Xray</button>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Входящие порты и Port-Hopping (iptables NAT)</h2>
+            <div class="row" style="margin-bottom:10px">
+              <button onclick="fwd('add_hop')">+ Port-Hopping (51820-51840 → 51821)</button>
+              <button class="sec" onclick="fwd('del_hop')">Убрать Port-Hopping</button>
+            </div>
+            <div class="formgrid" style="margin-bottom:10px">
+              <label>Протокол<select id="proto"><option value="udp">UDP</option><option value="tcp">TCP</option></select></label>
+              <label>Внеш. порт<input id="ep" type="number" placeholder="8443"></label>
+              <label>IP клиента<input id="dip" type="text" value="172.112.224.100" placeholder="172.112.224.100"></label>
+              <label>Порт клиента<input id="dp" type="number" placeholder="Порт"></label>
+            </div>
+            <div class="row" style="margin-bottom:10px">
+              <button onclick="addDnat()">+ Пробросить</button>
+              <button class="sec" onclick="delDnat()">Удалить</button>
+            </div>
+            <div id="rules" class="k"></div>
+          </div>
+        </div>
+        <div style="position:absolute;inset:0;background:repeating-linear-gradient(-35deg,rgba(245,158,11,.22) 0 18px,rgba(11,15,23,.72) 18px 36px);display:grid;place-items:center;padding:18px;z-index:5">
+          <div style="background:rgba(17,23,34,.95);border:2px solid #f59e0b;border-radius:16px;padding:20px 24px;max-width:440px;text-align:center;box-shadow:0 12px 34px rgba(0,0,0,.6)">
+            <div style="font-size:26px;margin-bottom:6px">🚧</div>
+            <div style="font-size:16px;font-weight:800;color:#fbbf24;margin-bottom:8px">Раздел в разработке</div>
+            <div style="font-size:13px;color:#cbd5e1;line-height:1.45">Маршрутизация и проброс портов (NAT) временно закрыты. Как только доделаем и разблокируем — всё заработает.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-logs" class="tab">
+      <div class="card">
+        <h2>Логи ядра сервера</h2>
+        <div id="logs" class="logs">Загрузка логов...</div>
+      </div>
+    </section>
+
+    <section id="tab-system" class="tab">
+      <div class="card">
+        <h2>Смена логина и пароля панели</h2>
+        <div class="formgrid">
+          <label>Новый логин<input id="newPanelUser" placeholder="Например: admin_new"></label>
+          <label>Новый пароль<input id="newPanelPass" type="password" placeholder="Новый пароль панели"></label>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button onclick="savePanelAuth()">Сохранить логин и пароль</button>
+          <span id="authMsg" class="k"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Управление VPN-ядром</h2>
+        <div class="k" style="margin-bottom:10px">Можно полностью остановить работу VPN-туннеля (все клиенты будут отключены), но сама веб-панель продолжит работать.</div>
+        <div class="row">
+          <button id="vpnToggleBtn" class="warnbtn" onclick="confirmAction('vpn')">Отключить VPN (панель останется работать)</button>
+        </div>
+      </div>
+
+      <div class="card" style="border-color:rgba(239,68,68,.4)">
+        <h2 style="color:#f87171">Удаление панели и ядра с VPS</h2>
+        <div class="k" style="margin-bottom:10px">Полностью удаляет службу <code>wrtctun-server</code>, бинарник ядра, веб-панель и базу устройств с сервера.</div>
+        <button class="del" onclick="confirmAction('uninstall')">Удалить панель и ядро с VPS</button>
+      </div>
+    </section>
+
+    <div class="footer">WrtcTun • Created by WrtcTun Project Author • Licensed under GNU GPLv3 (Open Source Attribution Required)</div>
+  </main>
+</div>
+
+<div id="confirmModal" class="modal-bg">
+  <div class="modal">
+    <h2 id="confTitle" style="margin:0">Подтверждение</h2>
+    <div id="confText" class="k" style="font-size:13px;color:var(--txt)">Вы уверены?</div>
+    <div class="row" style="justify-content:flex-end">
+      <button class="sec" onclick="closeModal('confirmModal')">Отмена</button>
+      <button id="confOkBtn" class="del" onclick="runConfirmed()">Подтвердить</button>
+    </div>
+  </div>
+</div>
+
+<div id="createModal" class="modal-bg">
+  <div class="modal">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">Новое устройство / клиент</h2>
+      <button class="sec sm" onclick="closeModal('createModal')">✕</button>
+    </div>
+    <div class="formgrid">
+      <label>Имя устройства<input id="cName" placeholder="Например: Phone-1"></label>
+      <label>Протокол<select id="cMode"><option value="turn_direct">TURN (DION)</option><option value="media_video">Видео (SFU)</option><option value="ws">WS</option><option value="ws_turbo">WS Турбо</option><option value="split_ws">Split WS</option><option value="auto">Авто (SFU + WS)</option></select></label>
+      <label>Воркеры (1..36)<input id="cWorkers" type="number" value="4" min="1" max="36"></label>
+      <label>Лимит ГБ (0 = безлимит)<input id="cLimit" type="number" value="50" min="0" step="0.5"></label>
+      <label>Срок в днях (0 = бессрочно)<input id="cDays" type="number" value="30" min="0"></label>
+    </div>
+    <label>Звонки / Комнаты (через запятую или с новой строки)
+      <textarea id="cRooms" placeholder="Нажмите «Сгенерировать звонки» или вставьте свои..."></textarea>
+    </label>
+    <div class="row">
+      <button class="sec sm" onclick="genCalls('ktalk')">Сгенерировать Ktalk (3 шт)</button>
+      <button class="sec sm" onclick="genCalls('dion')">Сгенерировать DION (2 шт)</button>
+    </div>
+    <div class="row" style="justify-content:flex-end">
+      <button class="sec" onclick="closeModal('createModal')">Отмена</button>
+      <button class="okbtn" onclick="createClient()">Создать устройство</button>
+    </div>
+  </div>
+</div>
+
+<div id="cfgModal" class="modal-bg">
+  <div class="modal">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">Конфиг клиента (JSON)</h2>
+      <button class="sec sm" onclick="closeModal('cfgModal')">✕</button>
+    </div>
+    <textarea id="cfgOut" readonly style="min-height:220px"></textarea>
+    <div class="row" style="justify-content:flex-end">
+      <button onclick="copyCfg()">Скопировать конфиг</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let prevUp=null, prevDn=null, prevTs=null, curUpKbs=0, curDnKbs=0, curVpnPaused=false, pendingConfirm=null;
+const histUp=[], histDn=[];
+function showTab(name,btn){
+  document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active'));
+  document.querySelectorAll('.navbtn').forEach(e=>e.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  if(btn)btn.classList.add('active');
+  if(name==='clients') loadClients();
+}
+function openCreateModal(){ document.getElementById('createModal').style.display='grid'; }
+function closeModal(id){ document.getElementById(id).style.display='none'; }
+function fmtB(b){if(b<1024)return b+' B';if(b<1048576)return (b/1024).toFixed(1)+' KB';if(b<1073741824)return (b/1048576).toFixed(2)+' MB';return (b/1073741824).toFixed(2)+' GB';}
+function fmtUptime(s){const d=Math.floor(s/86400),h=Math.floor((s%86400)/3600),m=Math.floor((s%3600)/60),sec=s%60;return (d?d+'д ':'')+(h?h+'ч ':'')+(m?m+'м ':'')+sec+'с';}
+function gauge(pct,color,title,val,sub){
+  const p=Math.max(0,Math.min(100,pct)), r=26, c=2*Math.PI*r, off=c*(1-p/100);
+  return '<div class="gcard"><svg class="gsvg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="'+r+'" fill="none" stroke="#1e293b" stroke-width="6"/><circle cx="32" cy="32" r="'+r+'" fill="none" stroke="'+color+'" stroke-width="6" stroke-linecap="round" stroke-dasharray="'+c.toFixed(1)+'" stroke-dashoffset="'+off.toFixed(1)+'" transform="rotate(-90 32 32)"/><text x="32" y="36" text-anchor="middle" fill="#e6edf3" font-size="12" font-weight="800">'+Math.round(p)+'%</text></svg><div><div class="gt">'+title+'</div><div class="gv">'+val+'</div><div class="gs">'+sub+'</div></div></div>';
+}
+function drawChart(){
+  const svg=document.getElementById('chart'), maxV=Math.max(10,...histUp,...histDn);
+  const mk=(arr,col,fill)=>{if(arr.length<2)return '';const pts=arr.map((v,i)=>((i/Math.max(1,arr.length-1))*600).toFixed(1)+','+(135-(v/maxV)*120).toFixed(1)).join(' ');return '<polygon fill="'+fill+'" points="0,145 '+pts+' 600,145"/><polyline fill="none" stroke="'+col+'" stroke-width="2.5" points="'+pts+'"/>';};
+  svg.innerHTML=mk(histUp,'#38bdf8','rgba(56,189,248,0.12)')+mk(histDn,'#10b981','rgba(16,185,129,0.14)');
+}
+async function refresh(){
+  const r=await fetch('api/stats');
+  if(r.status===401){location.reload();return;}
+  const d=await r.json(), u=d.direct_udp||{}, now=Date.now();
+  if(prevTs!==null){
+    const dt=Math.max(0.5,(now-prevTs)/1000);
+    curUpKbs=Math.max(0,(u.uplink_bytes-prevUp)/1024/dt);
+    curDnKbs=Math.max(0,(u.downlink_bytes-prevDn)/1024/dt);
+    histUp.push(curUpKbs);histDn.push(curDnKbs);
+    if(histUp.length>45)histUp.shift();if(histDn.length>45)histDn.shift();
+    drawChart();
+  }
+  prevUp=u.uplink_bytes||0;prevDn=u.downlink_bytes||0;prevTs=now;
+  document.getElementById('meta').textContent='Режим: '+d.mode+' • TUN: '+d.tun+' • Аптайм: '+fmtUptime(d.uptime_sec||0)+' • Load: '+(d.load_avg||'0.00');
+  document.getElementById('usersBadge').textContent='Клиенты: '+(d.users_online||0)+' • Воркеры: '+(d.workers_active||0);
+  document.getElementById('speedBadge').textContent='↑ '+curUpKbs.toFixed(1)+' KB/s • ↓ '+curDnKbs.toFixed(1)+' KB/s';
+  curVpnPaused=!!d.vpn_paused;
+  document.getElementById('vpnDot').style.background=curVpnPaused?'#f59e0b':'#10b981';
+  document.getElementById('vpnStatusTxt').textContent=curVpnPaused?'VPN Пауза':'Online';
+  const vBtn=document.getElementById('vpnToggleBtn');
+  if(vBtn){
+    vBtn.textContent=curVpnPaused?'Включить VPN-ядро':'Отключить VPN (панель останется работать)';
+    vBtn.className=curVpnPaused?'okbtn':'warnbtn';
+  }
+  const uIn=document.getElementById('newPanelUser');
+  if(uIn && !uIn.value && d.panel_user) uIn.value=d.panel_user;
+  document.getElementById('upStat').textContent='Выход: '+(d.upstream_status||'Прямой');
+  const cpu=Number(d.cpu_pct||0), ramPct=Number(d.sys_ram_pct||0), stab=Number(d.stability_pct||100);
+  document.getElementById('gauges').innerHTML=
+    gauge(cpu,cpu>80?'#ef4444':cpu>55?'#f59e0b':'#38bdf8','Нагрузка CPU',cpu.toFixed(1)+'%','Load: '+(d.load_avg||'0.00')+' • Go: '+(d.goroutines||0))+
+    gauge(ramPct,ramPct>85?'#ef4444':'#a78bfa','Память VPS',Math.round(d.sys_ram_used_mb||0)+' MB','Всего: '+Math.round(d.sys_ram_total_mb||0)+' MB • Ядро: '+(d.mem_mb||0)+' MB')+
+    gauge(stab,stab<95?'#f59e0b':'#10b981','Стабильность',stab.toFixed(1)+'%','Ошибки: '+((u.decrypt_err||0)+(u.unpack_err||0)+(u.write_err||0)))+
+    gauge(Math.min(100,(d.workers_active||0)*3),'#00b4d8','Активные каналы',(d.workers_active||0)+' ворк.','Онлайн: '+(d.users_online||0));
+  document.getElementById('stats').innerHTML=[
+    ['Скорость ↑ / ↓',(curUpKbs*8/1024).toFixed(2)+' / '+(curDnKbs*8/1024).toFixed(2)+' Mbps'],
+    ['Отправлено (TX)',fmtB(u.uplink_bytes||0)+' ('+(u.uplink_pkts||0)+' pkt)'],
+    ['Получено (RX)',fmtB(u.downlink_bytes||0)+' ('+(u.downlink_pkts||0)+' pkt)'],
+    ['Потери пир / запись',(u.no_peer_err||0)+' / '+(u.write_err||0)]
+  ].map(([k,v])=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div></div>').join('');
+  const m=(d.mode||'all').toLowerCase(), rms=d.installed_rooms||[], ipEl=document.getElementById('installedProtos');
+  if(ipEl){
+    const items=[];
+    if(m==='all'||m==='turn_direct') items.push(['TURN (UDP :51821 • Auto/UDP/TCP-TLS)','Активен • Профиль: '+(d.profile||'direct')]);
+    if(m==='sfu'||m==='media_video'||(m==='all'&&rms.length)) items.push(['Видео / WS / WS Турбо / Split WS ('+rms.length+' комн.)',rms.length?rms.join(', '):'Без комнат']);
+    ipEl.innerHTML=items.map(([k,v])=>'<div class="stat"><div class="k">'+k+'</div><div class="v" style="font-size:13px">'+v+'</div></div>').join('');
+  }
+  const ps=u.peers||[];
+  document.getElementById('peers').innerHTML=ps.length?ps.map(p=>
+    '<tr><td data-label="Клиент"><b>'+p.client_id+'</b><div class="k">Tag: '+p.tag+'</div></td><td data-label="TUN IP"><code>'+p.tun_ip+'</code></td><td data-label="Трафик">'+fmtB(p.tx_bytes||0)+' / '+fmtB(p.rx_bytes||0)+'</td><td data-label="Воркеры">'+p.relays+' ворк.</td><td data-label="Пинг">'+p.last_seen_ms+' ms</td><td class="actions-cell"><button class="del" onclick="kick(\''+p.tag+'\')">Сброс</button></td></tr>'
+  ).join(''):'<tr><td colspan="6" class="k">Нет активных сессий</td></tr>';
+  const rules=d.nat_rules||[];
+  document.getElementById('rules').innerHTML=rules.length?rules.map(x=>'<div><code>'+x+'</code></div>').join(''):'Нет активных PREROUTING правил';
+  const lg=d.logs||[], lEl=document.getElementById('logs');
+  lEl.textContent=lg.length?lg.join('\n'):'Логов пока нет';
+  lEl.scrollTop=lEl.scrollHeight;
+}
+async function loadClients(){
+  const r=await fetch('api/clients'), j=await r.json();
+  const cs=j.clients||[], now=Math.floor(Date.now()/1000);
+  document.getElementById('clientsBody').innerHTML=cs.length?cs.map(c=>{
+    const lim=c.limit_gb>0?c.limit_gb+' GB':'∞';
+    const pct=c.limit_gb>0?Math.min(100,(c.used_bytes/(c.limit_gb*1073741824))*100):0;
+    const daysLeft=c.expires_at>0?Math.max(0,Math.ceil((c.expires_at-now)/86400))+' дн.':'Бессрочно';
+    const stMap={active:['Активен','b-ok'],expired:['Истёк','b-err'],limit_reached:['Лимит','b-warn'],disabled:['Отключён','b-err']};
+    const [stTxt,stCls]=stMap[c.status]||['Активен','b-ok'];
+    return '<tr><td data-label="Устройство"><b>'+c.name+'</b><div class="k"><code>'+c.id+'</code></div></td><td data-label="TUN IP"><code>'+(c.tun_ip||'—')+'</code></td><td data-label="Режим">'+c.mode+' • '+c.workers+'w</td><td data-label="Трафик">'+fmtB(c.used_bytes||0)+' / '+lim+(c.limit_gb>0?'<div class="prog"><div style="width:'+pct.toFixed(1)+'%"></div></div>':'')+'</td><td data-label="Срок">'+daysLeft+'</td><td data-label="Статус"><span class="badge '+stCls+'">'+stTxt+'</span></td><td class="row actions-cell"><button class="sm" onclick="showCfg(\''+c.id+'\')">Конфиг</button><button class="sec sm" onclick="actClient(\'reset_traffic\',\''+c.id+'\')">Сброс ГБ</button><button class="sec sm" onclick="actClient(\'toggle\',\''+c.id+'\')">'+(c.enabled?'Выкл':'Вкл')+'</button><button class="del" onclick="actClient(\'delete\',\''+c.id+'\')">✕</button></td></tr>';
+  }).join(''):'<tr><td colspan="7" class="k">Нет созданных устройств — нажмите «+ Создать устройство»</td></tr>';
+}
+async function genCalls(prov){
+  const el=document.getElementById('cRooms'); el.value='Генерация звонков '+prov+'...';
+  const r=await fetch('api/gen_calls',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:prov,count:prov==='dion'?2:3})});
+  const j=await r.json();
+  el.value=j.ok?(j.rooms||[]).join(', '):('Ошибка: '+(j.error||'не удалось'));
+}
+async function createClient(){
+  const r=await fetch('api/clients',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+    action:'create',name:cName.value.trim(),mode:cMode.value,workers:+cWorkers.value||4,limit_gb:+cLimit.value||0,expiry_days:+cDays.value||0,room_url:cRooms.value.trim()
+  })});
+  const j=await r.json();
+  if(j.ok){closeModal('createModal');loadClients();showCfg(j.client.id);}
+}
+async function actClient(action,id){
+  await fetch('api/clients',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id})});
+  loadClients();
+}
+async function showCfg(id){
+  const r=await fetch('api/clients',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'config',id})});
+  const j=await r.json();
+  if(j.ok){document.getElementById('cfgOut').value=j.config;document.getElementById('cfgModal').style.display='grid';}
+}
+function copyCfg(){
+  const el=document.getElementById('cfgOut');
+  const txt=el.value;
+  el.focus();
+  el.select();
+  el.setSelectionRange(0, txt.length);
+  let ok=false;
+  try{ ok=document.execCommand('copy'); }catch(_){}
+  if(!ok && navigator.clipboard && window.isSecureContext){
+    navigator.clipboard.writeText(txt).catch(()=>{});
+    ok=true;
+  }
+  alert(ok ? 'Конфиг скопирован — вставьте его в приложении во вкладке Профили → Импорт из буфера' : 'Выделите текст и скопируйте вручную (браузер заблокировал буфер)');
+}
+async function kick(tag){await fetch('api/kick?tag='+encodeURIComponent(tag),{method:'POST'});refresh();}
+async function fwd(action,extra={}){const r=await fetch('api/forward',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...extra})});const j=await r.json();if(!j.ok)alert(j.error||'Ошибка');refresh();}
+async function up(action){const r=await fetch('api/upstream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,input:document.getElementById('upInput').value})});const j=await r.json();if(j.json)document.getElementById('upInput').value=j.json;if(!j.ok)alert(j.error||'Ошибка');refresh();}
+function addDnat(){fwd('add_dnat',{proto:proto.value,ext_port:+ep.value,dest_ip:dip.value,dest_port:+dp.value});}
+function delDnat(){fwd('del_dnat',{proto:proto.value,ext_port:+ep.value,dest_ip:dip.value,dest_port:+dp.value});}
+async function savePanelAuth(){
+  const u=document.getElementById('newPanelUser').value.trim();
+  const p=document.getElementById('newPanelPass').value;
+  const msg=document.getElementById('authMsg');
+  const r=await fetch('api/panel_auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:p})});
+  const j=await r.json();
+  msg.textContent=j.ok?'Логин и пароль сохранены (сессия обновлена на 30 дней)':('Ошибка: '+(j.error||''));
+  if(j.ok) document.getElementById('newPanelPass').value='';
+}
+function confirmAction(kind){
+  pendingConfirm=kind;
+  if(kind==='vpn'){
+    document.getElementById('confTitle').textContent=curVpnPaused?'Включить VPN-ядро?':'Отключить VPN-ядро?';
+    document.getElementById('confText').textContent=curVpnPaused?'Туннель снова начнёт принимать подключения клиентов.':'Все активные VPN-сессии будут сброшены, но веб-панель продолжит работать.';
+    document.getElementById('confOkBtn').className=curVpnPaused?'okbtn':'warnbtn';
+  }else{
+    document.getElementById('confTitle').textContent='Удалить панель и ядро с VPS?';
+    document.getElementById('confText').textContent='Это полностью удалит службу wrtctun-server, ядро, веб-панель и список устройств с сервера.';
+    document.getElementById('confOkBtn').className='del';
+  }
+  document.getElementById('confirmModal').style.display='grid';
+}
+async function runConfirmed(){
+  const kind=pendingConfirm; closeModal('confirmModal');
+  if(kind==='vpn'){
+    await fetch('api/vpn_control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({paused:!curVpnPaused})});
+    refresh();
+  }else if(kind==='uninstall'){
+    await fetch('api/uninstall_self',{method:'POST'});
+    document.body.innerHTML='<div style="padding:40px;text-align:center;font-family:system-ui;color:#e6edf3"><h2>Сервер и панель удалены с VPS</h2></div>';
+  }
+}
+refresh();loadClients();setInterval(refresh,2000);setInterval(loadClients,5000);
+</script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+# Build artifacts & IDE
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+
+# Android / Gradle
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/app/release/
+android/local.properties
+android/captures/
+.idea/
+
+# Go / Core binaries
+core/client.exe
+core/server.exe
+core/bin/
+core/jniLibs/
+dist/
+android/app/src/main/jniLibs/**/*.so
+android/app/src/main/assets/wrtctun-server-linux-amd64

@@ -1,0 +1,296 @@
+package tunnel
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// ManagedClient represents a 3x-ui style client/device entry with quota & expiry.
+type ManagedClient struct {
+	ID         string  `json:"id"`
+	Name       string  `json:"name"`
+	TunIP      string  `json:"tun_ip"`
+	RoomURL    string  `json:"room_url"`
+	Mode       string  `json:"mode"`
+	Workers    int     `json:"workers"`
+	LimitGB    float64 `json:"limit_gb"`
+	UsedBytes  uint64  `json:"used_bytes"`
+	ExpiryDays int     `json:"expiry_days"`
+	ExpiresAt  int64   `json:"expires_at"`
+	Enabled    bool    `json:"enabled"`
+	CreatedAt  int64   `json:"created_at"`
+	LastSeen   int64   `json:"last_seen"`
+	Status     string  `json:"status"`
+}
+
+func (c *ManagedClient) computeStatus(now int64) string {
+	if !c.Enabled {
+		return "disabled"
+	}
+	if c.ExpiresAt > 0 && now >= c.ExpiresAt {
+		return "expired"
+	}
+	if c.LimitGB > 0 && float64(c.UsedBytes) >= c.LimitGB*1024*1024*1024 {
+		return "limit_reached"
+	}
+	return "active"
+}
+
+type ClientStore struct {
+	mu       sync.RWMutex
+	path     string
+	clients  map[string]*ManagedClient
+	lastSnap map[string]uint64 // key: clientID|tag -> last total bytes seen from DirectUDPServer
+}
+
+func NewClientStore() *ClientStore {
+	path := "/etc/wrtctun/clients.json"
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		path = "wrtctun_clients.json"
+	}
+	s := &ClientStore{
+		path:     path,
+		clients:  make(map[string]*ManagedClient),
+		lastSnap: make(map[string]uint64),
+	}
+	s.load()
+	return s
+}
+
+func (s *ClientStore) load() {
+	b, err := os.ReadFile(s.path)
+	if err != nil {
+		return
+	}
+	var list []*ManagedClient
+	if err := json.Unmarshal(b, &list); err != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range list {
+		if c != nil && c.ID != "" {
+			s.clients[c.ID] = c
+		}
+	}
+}
+
+func (s *ClientStore) saveLocked() {
+	list := make([]*ManagedClient, 0, len(s.clients))
+	for _, c := range s.clients {
+		list = append(list, c)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].CreatedAt < list[j].CreatedAt })
+	if b, err := json.MarshalIndent(list, "", "  "); err == nil {
+		_ = os.WriteFile(s.path, b, 0600)
+	}
+}
+
+func newRandomClientID() string {
+	var b [3]byte
+	_, _ = rand.Read(b[:])
+	return "dev_" + hex.EncodeToString(b[:])
+}
+
+func (s *ClientStore) Create(name, roomURL, mode string, workers int, limitGB float64, expiryDays int) ManagedClient {
+	now := time.Now().Unix()
+	if workers < 1 {
+		workers = 4
+	}
+	if workers > 36 {
+		workers = 36
+	}
+	if mode == "" {
+		mode = "turn_direct"
+	}
+	var expAt int64
+	if expiryDays > 0 {
+		expAt = now + int64(expiryDays)*86400
+	}
+	c := &ManagedClient{
+		ID:         newRandomClientID(),
+		Name:       name,
+		RoomURL:    roomURL,
+		Mode:       mode,
+		Workers:    workers,
+		LimitGB:    limitGB,
+		ExpiryDays: expiryDays,
+		ExpiresAt:  expAt,
+		Enabled:    true,
+		CreatedAt:  now,
+	}
+	if c.Name == "" {
+		c.Name = c.ID
+	}
+	c.Status = c.computeStatus(now)
+
+	s.mu.Lock()
+	s.clients[c.ID] = c
+	s.saveLocked()
+	s.mu.Unlock()
+	return *c
+}
+
+func (s *ClientStore) Delete(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.clients[id]; !ok {
+		return false
+	}
+	delete(s.clients, id)
+	s.saveLocked()
+	return true
+}
+
+func (s *ClientStore) Toggle(id string) (bool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.clients[id]
+	if !ok {
+		return false, false
+	}
+	c.Enabled = !c.Enabled
+	c.Status = c.computeStatus(time.Now().Unix())
+	s.saveLocked()
+	return true, c.Enabled
+}
+
+func (s *ClientStore) ResetTraffic(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.clients[id]
+	if !ok {
+		return false
+	}
+	c.UsedBytes = 0
+	c.Status = c.computeStatus(time.Now().Unix())
+	s.saveLocked()
+	return true
+}
+
+func (s *ClientStore) List() []ManagedClient {
+	now := time.Now().Unix()
+	s.mu.RLock()
+	out := make([]ManagedClient, 0, len(s.clients))
+	for _, c := range s.clients {
+		cp := *c
+		cp.Status = cp.computeStatus(now)
+		out = append(out, cp)
+	}
+	s.mu.RUnlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt > out[j].CreatedAt })
+	return out
+}
+
+func (s *ClientStore) Get(id string) (ManagedClient, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	c, ok := s.clients[id]
+	if !ok {
+		return ManagedClient{}, false
+	}
+	cp := *c
+	cp.Status = cp.computeStatus(time.Now().Unix())
+	return cp, true
+}
+
+// SyncFromPeers updates per-device byte counters and returns tags to kick if quota/expiry exceeded.
+func (s *ClientStore) SyncFromPeers(peers []DirectPeerSnapshot) (kickTags []string) {
+	now := time.Now().Unix()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dirty := false
+	for _, p := range peers {
+		total := p.TxBytes + p.RxBytes
+		key := p.ClientID + "|" + p.Tag
+		prev := s.lastSnap[key]
+		if total >= prev {
+			delta := total - prev
+			s.lastSnap[key] = total
+			if c, ok := s.clients[p.ClientID]; ok {
+				if delta > 0 {
+					c.UsedBytes += delta
+					dirty = true
+				}
+				if p.TunIP != "" && c.TunIP != p.TunIP {
+					c.TunIP = p.TunIP
+					dirty = true
+				}
+				c.LastSeen = now
+				st := c.computeStatus(now)
+				c.Status = st
+				if st != "active" {
+					kickTags = append(kickTags, p.Tag)
+				}
+			}
+		} else {
+			s.lastSnap[key] = total
+		}
+	}
+	if dirty {
+		s.saveLocked()
+	}
+	return kickTags
+}
+
+// SyncInstalledProtocols ensures default device/inbound entries exist for every protocol configured at server install/update.
+func (s *ClientStore) SyncInstalledProtocols(mode string, rooms []string) {
+	m := strings.ToLower(strings.TrimSpace(mode))
+	if m == "" {
+		m = "all"
+	}
+	var cleanRooms []string
+	for _, r := range rooms {
+		r = strings.TrimSpace(r)
+		if r != "" {
+			cleanRooms = append(cleanRooms, r)
+		}
+	}
+	joinedRooms := strings.Join(cleanRooms, ",")
+
+	type protoSpec struct {
+		id      string
+		name    string
+		mode    string
+		workers int
+	}
+	var specs []protoSpec
+	if m == "all" || m == "turn_direct" {
+		specs = append(specs, protoSpec{"inst_turn_direct", "Основной TURN (:51821)", "turn_direct", 4})
+	}
+	if m == "sfu" || m == "media_video" || (m == "all" && len(cleanRooms) > 0) {
+		specs = append(specs, protoSpec{"inst_sfu", "Основной SFU (Видео / WS)", "media_video", 2})
+	}
+
+	now := time.Now().Unix()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.clients, "inst_tcp_direct")
+	for _, sp := range specs {
+		if existing, ok := s.clients[sp.id]; ok {
+			if joinedRooms != "" && existing.RoomURL != joinedRooms {
+				existing.RoomURL = joinedRooms
+			}
+			existing.Status = existing.computeStatus(now)
+			continue
+		}
+		s.clients[sp.id] = &ManagedClient{
+			ID:        sp.id,
+			Name:      sp.name,
+			RoomURL:   joinedRooms,
+			Mode:      sp.mode,
+			Workers:   sp.workers,
+			Enabled:   true,
+			CreatedAt: now,
+			Status:    "active",
+		}
+	}
+	s.saveLocked()
+}

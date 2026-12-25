@@ -1,0 +1,1006 @@
+package com.wrtctun.client
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.VpnService
+import android.os.Build
+import android.os.Bundle
+import android.view.HapticFeedbackConstants
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.FilterAlt
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ServerTab(
+    srvCfg: ServerDeployConfig,
+    clientRooms: String,
+    uiState: TunnelUiState,
+    onChange: (ServerDeployConfig) -> Unit,
+    onDeploy: (String?) -> Unit,
+    onAction: (String) -> Unit,
+    onApplyToClient: () -> Unit,
+) {
+    val context = LocalContext.current
+    val shareUri = remember(srvCfg.roomUrl, srvCfg.tunnelPassword, srvCfg.profile, srvCfg.sshHost) {
+        TunnelManager.buildShareConfigUri(srvCfg)
+    }
+    val roomItems = remember(srvCfg.roomUrl) {
+        srvCfg.roomUrl.split(',', ';', '\n', '\r', ' ', '\t')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+    var selectedRooms by remember(roomItems) { mutableStateOf(roomItems.toSet()) }
+    var dionSlugInput by remember { mutableStateOf("") }
+    var savedServers by remember { mutableStateOf(TunnelManager.loadSavedServers(context)) }
+    var saveServerName by remember { mutableStateOf("") }
+    val sshKeyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
+            }.onSuccess { pem ->
+                if (pem.isNotBlank()) {
+                    onChange(srvCfg.copy(sshKey = pem))
+                    showAppNotice("SSH-ключ загружен (${pem.length} симв.)")
+                } else {
+                    showAppNotice("Файл ключа пуст")
+                }
+            }.onFailure { e ->
+                showAppNotice("Ошибка чтения ключа: ${e.message}")
+            }
+        }
+    }
+    var deletingServer by remember { mutableStateOf<SavedServerEntry?>(null) }
+    var ktalkSubMode by remember { mutableStateOf("all") } // all | selected
+    var generatingTurnShare by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = "Сервер VPS",
+            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+        AppSectionCard(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "Сохранённые серверы (${savedServers.size})",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = saveServerName,
+                    onValueChange = { saveServerName = it },
+                    placeholder = { Text("Название (или IP)", fontSize = 12.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                    ),
+                )
+                Button(
+                    onClick = {
+                        val host = srvCfg.sshHost.trim()
+                        if (host.isBlank()) {
+                            showAppNotice("Сначала введите IP сервера")
+                            return@Button
+                        }
+                        val label = saveServerName.trim().ifBlank { "$host:${srvCfg.sshPort.trim().ifBlank { "22" }}" }
+                        val id = "${host}_${srvCfg.sshPort.trim().ifBlank { "22" }}"
+                        val entry = SavedServerEntry(id = id, name = label, config = srvCfg)
+                        val updated = savedServers.filterNot { it.id == id } + entry
+                        savedServers = updated
+                        TunnelManager.saveSavedServers(context, updated)
+                        saveServerName = ""
+                        showAppNotice("Сервер «$label» сохранён")
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text("Сохранить", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (savedServers.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    savedServers.forEach { entry ->
+                        val isCurrent = srvCfg.sshHost.trim() == entry.config.sshHost.trim() &&
+                            srvCfg.sshHost.isNotBlank()
+                        Surface(
+                            color = if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                            else MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onChange(entry.config)
+                                    showAppNotice("Загружен: ${entry.name}")
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = entry.name,
+                                        color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${entry.config.sshHost}:${entry.config.sshPort} • ${entry.config.serverMode}" +
+                                            if (entry.config.deployPanel) " • Панель :8088" else " • Без панели",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { deletingServer = entry },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Delete,
+                                        contentDescription = "Удалить",
+                                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        AppSectionCard(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "Доступ к серверу (SSH)",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = srvCfg.sshHost,
+                    onValueChange = { onChange(srvCfg.copy(sshHost = it)) },
+                    label = { Text("IP сервера") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.weight(2f),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary, unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                )
+                OutlinedTextField(
+                    value = srvCfg.sshPort,
+                    onValueChange = { onChange(srvCfg.copy(sshPort = it)) },
+                    label = { Text("Порт") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.weight(1f),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary, unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = srvCfg.sshUser,
+                    onValueChange = { onChange(srvCfg.copy(sshUser = it)) },
+                    label = { Text("SSH логин") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.weight(1f),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary, unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                )
+                OutlinedTextField(
+                    value = srvCfg.sshPass,
+                    onValueChange = { onChange(srvCfg.copy(sshPass = it)) },
+                    label = { Text(if (srvCfg.sshKey.isNotBlank()) "Passphrase (опц.)" else "SSH пароль") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.weight(1.5f),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary, unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { sshKeyPicker.launch(arrayOf("*/*")) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, if (srvCfg.sshKey.isNotBlank()) Emerald else Cyan.copy(alpha = 0.6f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = if (srvCfg.sshKey.isNotBlank()) Emerald else Cyan),
+                ) {
+                    Text(
+                        if (srvCfg.sshKey.isNotBlank()) "✓ SSH-ключ загружен (${srvCfg.sshKey.length} б)" else "Загрузить SSH-ключ (.pem)",
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                    )
+                }
+                if (srvCfg.sshKey.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = { onChange(srvCfg.copy(sshKey = "")) },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Rose.copy(alpha = 0.6f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Rose),
+                    ) {
+                        Text("Убрать", fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+
+        AppSectionCard(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "Режим установки и панель",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Устанавливать веб-панель (:8088)",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        if (srvCfg.deployPanel) "Панель управления будет запущена на порту 8088"
+                        else "Сервер установится без веб-панели",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                    )
+                }
+                Switch(
+                    checked = srvCfg.deployPanel,
+                    onCheckedChange = { onChange(srvCfg.copy(deployPanel = it)) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = WDTTColors.connected,
+                    ),
+                )
+            }
+            Text("Какие режимы поднять на сервере:", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    "turn_direct" to "DION (Только TURN)",
+                    "sfu" to "Kontur.Talk (SFU)",
+                    "pesochnitsa" to "Pesochnitsa (В разработке)",
+                    "all" to "Все методы (SFU + TURN)",
+                ).forEach { (m, label) ->
+                    val isSelected = if (m == "pesochnitsa") {
+                        false
+                    } else if (m == "sfu") {
+                        srvCfg.serverMode == "sfu" && !srvCfg.roomUrl.contains("meet.pesochnitsa.net", ignoreCase = true)
+                    } else {
+                        srvCfg.serverMode == m
+                    }
+                    FilterChip(
+                        selected = isSelected,
+                        enabled = m != "pesochnitsa",
+                        onClick = {
+                            if (m == "pesochnitsa") {
+                                showAppNotice("Pesochnitsa в разработке и временно закрыт")
+                            } else {
+                                onChange(srvCfg.copy(serverMode = m))
+                                if ((m == "sfu" || m == "all") && (srvCfg.roomUrl.isBlank() || srvCfg.roomUrl.contains("example.ktalk.ru") || srvCfg.roomUrl.contains("meet.pesochnitsa.net") || srvCfg.roomUrl.contains("brx1aoj3inyn"))) {
+                                    TunnelManager.generateKtalkRoom(context, TunnelConfig(roomUrl = "wrtc://n4h2vol5.ktalk.ru/")) { newRoom ->
+                                        onChange(srvCfg.copy(serverMode = m, roomUrl = newRoom))
+                                    }
+                                }
+                            }
+                        },
+                        label = { Text(label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                            selectedLabelColor = MaterialTheme.colorScheme.primary,
+                        ),
+                    )
+                }
+            }
+            if (srvCfg.serverMode == "sfu") {
+                Text("Протокол для Kontur.Talk:", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("all" to "Все протоколы (Видео + WS)", "selected" to "Только выбранные").forEach { (k, lbl) ->
+                        FilterChip(
+                            selected = ktalkSubMode == k,
+                            onClick = { ktalkSubMode = k },
+                            label = { Text(lbl, fontSize = 11.sp) },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (srvCfg.serverMode == "turn_direct") {
+            Surface(
+                color = Amber.copy(alpha = 0.1f),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Amber.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    "Для DION (Только TURN) серверу не нужно заходить в звонки — генерировать комнаты не нужно. Клиент сам укажет ссылку DION.",
+                    color = Amber,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        } else {
+            AppSectionCard(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "Комнаты Kontur.Talk",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                OutlinedTextField(
+                    value = srvCfg.roomUrl,
+                    onValueChange = { onChange(srvCfg.copy(roomUrl = it)) },
+                    label = { Text("Комнаты .ktalk.ru (через запятую или с новой строки)") },
+                    singleLine = false,
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Emerald, unfocusedBorderColor = BorderDark, focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                )
+                OutlinedButton(
+                    onClick = {
+                        val existingLines = srvCfg.roomUrl.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+                        val baseRoom = if (uiState.discoveredDomains.isNotEmpty()) {
+                            val unused = uiState.discoveredDomains.firstOrNull { d ->
+                                existingLines.none { it.contains(d.domain, ignoreCase = true) }
+                            }
+                            (unused ?: uiState.discoveredDomains[existingLines.size % uiState.discoveredDomains.size]).roomUrl
+                        } else {
+                            existingLines.firstOrNull()?.split(',')?.firstOrNull()?.trim()
+                                ?.ifBlank { "wrtc://n4h2vol5.ktalk.ru/brx1aoj3inyn" }
+                                ?: "wrtc://n4h2vol5.ktalk.ru/brx1aoj3inyn"
+                        }
+                        TunnelManager.generateKtalkRoom(context, TunnelConfig(roomUrl = baseRoom)) { newRoom ->
+                            val existing = srvCfg.roomUrl.trim()
+                            val updated = if (existing.isBlank()) newRoom else "$existing\n$newRoom"
+                            onChange(srvCfg.copy(roomUrl = updated))
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(42.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, Emerald.copy(alpha = 0.5f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Emerald),
+                ) {
+                    Text("+ Сгенерировать комнату .ktalk.ru", fontSize = 12.sp)
+                }
+                if (srvCfg.sshHost.isNotBlank() && srvCfg.roomUrl.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = { onDeploy(srvCfg.roomUrl) },
+                        enabled = !uiState.deployRunning,
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                    ) {
+                        Text("Накатить комнаты на сервер / панель", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = srvCfg.tunnelPassword,
+            onValueChange = { onChange(srvCfg.copy(tunnelPassword = it)) },
+            label = { Text("Пароль туннеля (PSK)") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Emerald, unfocusedBorderColor = BorderDark, focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+        )
+
+        OutlinedButton(
+            onClick = {
+                val (_, pass) = TunnelManager.generateRandomRoomAndPass()
+                onChange(srvCfg.copy(tunnelPassword = pass))
+            },
+            modifier = Modifier.fillMaxWidth().height(44.dp),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, Cyan.copy(alpha = 0.5f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan),
+        ) {
+            Text("Сгенерировать случайный пароль (PSK)", fontSize = 12.sp)
+        }
+
+        var showUninstallConfirm by remember { mutableStateOf(false) }
+
+        AppSectionCard(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Установка и удаление на VPS",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                if (uiState.deployStatus.isNotBlank()) {
+                    Text(
+                        uiState.deployStatus,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Button(
+                onClick = { onDeploy(null) },
+                enabled = !uiState.deployRunning,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.White),
+            ) {
+                if (uiState.deployRunning) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                    Spacer(Modifier.width(8.dp))
+                }
+                val deployLabel = if (srvCfg.serverMode == "tcp_direct" || srvCfg.serverMode == "turn_direct" || roomItems.isEmpty()) {
+                    "Установить и запустить сервер"
+                } else {
+                    "Установить выбранные (${selectedRooms.size}/${roomItems.size})"
+                }
+                Text(deployLabel, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("status" to "Статус", "restart" to "Рестарт", "logs" to "Логи", "stop" to "Стоп").forEach { (act, label) ->
+                    OutlinedButton(
+                        onClick = { onAction(act) },
+                        enabled = !uiState.deployRunning,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                    ) {
+                        Text(label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = { showUninstallConfirm = true },
+                enabled = !uiState.deployRunning && srvCfg.sshHost.isNotBlank(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) {
+                Icon(Icons.Rounded.DeleteForever, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Удалить сервер и панель с VPS", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        if (showUninstallConfirm) {
+            AlertDialog(
+                onDismissRequest = { showUninstallConfirm = false },
+                title = { Text("Удалить сервер с VPS?") },
+                text = { Text("Служба wrtctun-server, ядро, веб-панель и список устройств будут полностью удалены с ${srvCfg.sshHost}.") },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showUninstallConfirm = false
+                            onAction("uninstall")
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    ) {
+                        Text("Удалить", color = Color.White)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showUninstallConfirm = false }) {
+                        Text("Отмена")
+                    }
+                },
+            )
+        }
+
+        // 1-click web panel button + persistent panel credentials (shown after install)
+        val hasPanelReady = srvCfg.sshHost.isNotBlank() && srvCfg.deployPanel &&
+            (srvCfg.panelInstalled || (srvCfg.panelUser.isNotBlank() && srvCfg.panelPass.isNotBlank()))
+        if (hasPanelReady) {
+            val panelTargetUrl = srvCfg.panelUrl.ifBlank { "http://${srvCfg.sshHost.trim()}:8088" }
+            OutlinedButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(panelTargetUrl)))
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+            ) {
+                Icon(Icons.Rounded.Public, null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Открыть веб-панель сервера (:8088)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+
+            if (srvCfg.panelUser.isNotBlank() || srvCfg.panelPass.isNotBlank()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = CardDark),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "Данные входа в веб-панель",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            TextButton(
+                                onClick = {
+                                    val all = "URL: $panelTargetUrl\nЛогин: ${srvCfg.panelUser}\nПароль: ${srvCfg.panelPass}"
+                                    copyText(context, all)
+                                    showAppNotice("Данные панели скопированы")
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.height(28.dp),
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Скопировать всё", fontSize = 11.sp)
+                            }
+                        }
+                        if (srvCfg.panelUser.isNotBlank()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        copyText(context, srvCfg.panelUser)
+                                        showAppNotice("Логин скопирован")
+                                    }
+                                    .padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Логин: ${srvCfg.panelUser}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                                Icon(Icons.Rounded.ContentCopy, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                            }
+                        }
+                        if (srvCfg.panelPass.isNotBlank()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        copyText(context, srvCfg.panelPass)
+                                        showAppNotice("Пароль скопирован")
+                                    }
+                                    .padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Пароль: ${srvCfg.panelPass}", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                                Icon(Icons.Rounded.ContentCopy, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    copyText(context, shareUri)
+                    showAppNotice("Конфиг скопирован!")
+                },
+            colors = CardDefaults.cardColors(containerColor = CardDark),
+            border = BorderStroke(1.dp, Cyan.copy(alpha = 0.45f)),
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Выдать конфиг (нажмите, чтобы скопировать)", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row {
+                        IconButton(
+                            onClick = {
+                                copyText(context, shareUri)
+                                showAppNotice("Конфиг скопирован")
+                            },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, null, tint = Cyan, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        IconButton(
+                            onClick = {
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, shareUri)
+                                }
+                                context.startActivity(Intent.createChooser(send, "Выдать конфиг WrtcTun"))
+                            },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(Icons.Rounded.Share, null, tint = Emerald, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+                Text(
+                    shareUri,
+                    color = Color(0xFFD1D5DB),
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(8.dp))
+                if (srvCfg.serverMode == "all") {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val ktalkOnly = srvCfg.roomUrl.split(',', ';', '\n', '\r', ' ', '\t')
+                                    .map { it.trim() }
+                                    .filter { it.isNotEmpty() && !it.contains("dion.vc", ignoreCase = true) && !it.contains("meet.pesochnitsa.net", ignoreCase = true) }
+                                    .joinToString(",")
+                                    .ifBlank { srvCfg.roomUrl }
+                                val sfuUri = TunnelManager.buildShareConfigUri(srvCfg.copy(serverMode = "sfu", roomUrl = ktalkOnly))
+                                copyText(context, sfuUri)
+                                showAppNotice("Конфиг Kontur.Talk (SFU) скопирован")
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                            border = BorderStroke(1.dp, Cyan.copy(alpha = 0.5f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan),
+                        ) {
+                            Text("SFU", fontSize = 11.sp, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            enabled = !generatingTurnShare,
+                            onClick = {
+                                generatingTurnShare = true
+                                TunnelManager.autoGenerateWorkingRooms(
+                                    context = context,
+                                    cfg = TunnelConfig(wrtcMode = "turn_direct", insecureTls = true),
+                                    providerFilter = "dion",
+                                    targetCount = 3,
+                                ) { ok, packOrMsg ->
+                                    generatingTurnShare = false
+                                    val rooms = packOrMsg.lineSequence().map { it.trim() }.filter { it.startsWith("http") }.distinct().toList()
+                                    if (ok && rooms.isNotEmpty()) {
+                                        val joinedRooms = rooms.joinToString(",")
+                                        val turnUri = TunnelManager.buildShareConfigUri(srvCfg.copy(serverMode = "turn_direct", roomUrl = joinedRooms))
+                                        copyText(context, turnUri)
+                                        showAppNotice("Конфиг DION (${rooms.size} раб. ссылки) скопирован")
+                                    } else {
+                                        showAppNotice(packOrMsg.ifBlank { "Не удалось найти рабочие комнаты DION" }, long = true)
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                            border = BorderStroke(1.dp, Amber.copy(alpha = 0.5f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Amber),
+                        ) {
+                            Text(if (generatingTurnShare) "Поиск…" else "TURN", fontSize = 11.sp, maxLines = 1)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+                OutlinedButton(
+                    onClick = onApplyToClient,
+                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, Emerald.copy(alpha = 0.5f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Emerald),
+                ) {
+                    Text("Применить в клиент", fontSize = 12.sp)
+                }
+            }
+        }
+
+        if (uiState.deployStatus.isNotEmpty()) {
+            Text(
+                uiState.deployStatus,
+                color = if (uiState.deployStatus.startsWith("Ошибка")) Rose else Emerald,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+
+        if (uiState.deployLogs.isNotEmpty()) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF060910)),
+                border = BorderStroke(1.dp, BorderDark),
+            ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    items(uiState.deployLogs) { l ->
+                        Text(
+                            l,
+                            color = if (l.contains("ERR") || l.contains("ОШИБКА")) Rose else Color(0xFFD1D5DB),
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val srvToDelete = deletingServer
+    if (srvToDelete != null) {
+        Dialog(onDismissRequest = { deletingServer = null }) {
+            AppSectionCard(
+                contentPadding = PaddingValues(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    "Удалить сервер?",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = WDTTColors.terminalRed,
+                )
+                Text(
+                    "Сервер «${srvToDelete.name}» будет удалён из сохранённых.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { deletingServer = null },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(44.dp),
+                    ) {
+                        Text("Отмена")
+                    }
+                    Button(
+                        onClick = {
+                            val updated = savedServers.filterNot { it.id == srvToDelete.id }
+                            savedServers = updated
+                            TunnelManager.saveSavedServers(context, updated)
+                            deletingServer = null
+                            showAppNotice("Сервер удалён")
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.weight(1f).height(44.dp),
+                    ) {
+                        Text("Удалить", fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+            }
+        }
+    }
+}
+
+

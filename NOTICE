@@ -1,0 +1,19 @@
+WrtcTun — WebRTC & ASTP Transport Framework
+Copyright (C) 2026 WrtcTun Project Author
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+ADDITIONAL ATTRIBUTION TERMS (GNU GPLv3 Section 7b):
+Any redistribution, fork, or derivative work (in source or binary form,
+including mobile APKs and server executables) MUST preserve:
+1. This NOTICE file and the LICENSE (GNU GPLv3) in the repository;
+2. Prominent attribution to the original WrtcTun Project Author in the
+   repository documentation (README.md / NOTICE);
+3. Visible attribution and license notice in the user interface
+   ("Appropriate Legal Notices" in the mobile app Settings and Web Panel).
+
+Failure to publish modified source code under GNU GPLv3 or removal of
+required author attribution constitutes a violation of the license.
