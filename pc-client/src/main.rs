@@ -237,6 +237,9 @@ impl WrtcTunPcApp {
         });
         let start_tab = match std::env::var("WRTCTUN_TAB").as_deref() {
             Ok("profiles") => Tab::Profiles,
+            Ok("server") => Tab::Server,
+            Ok("settings") => Tab::Settings,
+            Ok("logs") => Tab::Logs,
             _ => Tab::Tunnel,
         };
         Self {

@@ -24,17 +24,13 @@
 
 ## 📸 Скриншоты
 
-### ПК версия (Windows — Rust UI + Go Core)
+### ПК версия (Windows — Rust UI + Go Core, все 5 вкладок)
 
-| Главный экран (Туннель) | Управление профилями |
-| :---: | :---: |
-| ![WrtcTun PC Tunnel](docs/screenshots/pc-tunnel.png) | ![WrtcTun PC Profiles](docs/screenshots/pc-profiles.png) |
+![WrtcTun PC All Tabs](docs/screenshots/pc-all-tabs.png)
 
-### Мобильная версия (Android — Jetpack Compose)
+### Мобильная версия (Android — Jetpack Compose, все 5 вкладок)
 
-<div align="center">
-  <img src="docs/screenshots/android-tunnel.png" alt="WrtcTun Android" width="320" />
-</div>
+![WrtcTun Android All Tabs](docs/screenshots/android-all-tabs.png)
 
 ---
 
