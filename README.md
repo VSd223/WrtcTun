@@ -74,6 +74,17 @@
 
 ---
 
+### 🖧 Серверная часть (Linux VPS — одной командой с GitHub)
+
+Если не хотите деплоить сервер через приложение по SSH, можно установить или полностью переустановить сервер вручную одной командой (скрипт сам удалит старую версию, спросит метод/пароль, настроит NAT/фаервол и выдаст готовый JSON-конфиг в консоль):
+
+\\ash
+bash <(curl -sL https://raw.githubusercontent.com/VSd223/WrtcTun/main/server/install.sh)
+\
+Подробнее — в [server/README.md](server/README.md).
+
+---
+
 ## 📁 Структура репозитория
 
 ```text
@@ -86,6 +97,7 @@ WrtcTun/
 │   ├── src/               # Модули интерфейса, runner ядра, модели конфигов
 │   └── assets/            # Иконка приложения
 ├── android/               # Android-клиент (Kotlin + Jetpack Compose)
+├── server/                # Скрипт ручной установки сервера с GitHub (install.sh + bin)
 ├── docs/screenshots/      # Скриншоты ПК и Android версий
 ├── scripts/               # Скрипты сборки ядер под все платформы
 │   ├── build-cores.ps1    # Windows PowerShell (Linux/Win/macOS + Android 4 ABI)
