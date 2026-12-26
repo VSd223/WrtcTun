@@ -257,6 +257,9 @@ impl CoreRunner {
             DesktopMode::Tun => "tun",
         };
 
+        let pc_host = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows-PC".into());
+        let dev_id = format!("pc-{}|{} (Windows)", pc_host.to_lowercase(), pc_host);
+
         let mut cmd = Command::new(&bin);
         cmd.args([
             "-mode", mode_arg,
@@ -265,7 +268,7 @@ impl CoreRunner {
             "-password", cfg.password.trim(),
             "-workers", &cfg.workers.clamp(1, 36).to_string(),
             "-turn-proto", cfg.turn_proto.trim(),
-            "-device-id", "wrtctun-pc",
+            "-device-id", &dev_id,
         ]);
         if !cfg.room_url.trim().is_empty() {
             cmd.args(["-room", cfg.room_url.trim()]);

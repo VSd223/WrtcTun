@@ -1736,7 +1736,9 @@ object TunnelManager {
 
         scope.launch {
             val sockName = TunFdBridge.newSocketName()
-            val devId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "android"
+            val rawDevId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "android"
+            val devModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim().replace("|", " ")
+            val devId = "$rawDevId|$devModel"
             val cmd = mutableListOf(
                 bin.absolutePath,
                 "-mode", "rawtun",
