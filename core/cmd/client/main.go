@@ -218,7 +218,8 @@ func main() {
 	}
 
 	if *srvMode != "turn_direct" && *srvMode != "turn_postgres" && *srvMode != "tcp_direct" && lowerMode != "deploy" && lowerMode != "discover-ktalk" && lowerMode != "discover-dion" && lowerMode != "discover-postgres" && !strings.EqualFold(*wrtcMode, "tcp_direct") && !strings.EqualFold(*wrtcMode, "turn_postgres") && strings.TrimSpace(*roomURL) == "" {
-		log.Fatal("[CLIENT] -room is required")
+		fmt.Println("STATE|error|Укажите ссылку звонка")
+		os.Exit(1)
 	}
 
 	cfg := config.DirectProfile()

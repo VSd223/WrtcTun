@@ -191,6 +191,8 @@ type DirectUDPServer struct {
 	byTag      map[uint16]*directPeer
 	byClientID map[string]*directPeer
 	nextHost   byte
+	minHost    byte
+	maxHost    byte
 
 	rxUplinkPkts    atomic.Uint64
 	rxUplinkBytes   atomic.Uint64
@@ -243,7 +245,19 @@ func NewDirectUDPServer(listenAddr, password string, mtu int, onPacket func([]by
 		byTag:      make(map[uint16]*directPeer),
 		byClientID: make(map[string]*directPeer),
 		nextHost:   100,
+		minHost:    100,
+		maxHost:    250,
 	}, nil
+}
+
+func (s *DirectUDPServer) SetHostRange(minH, maxH byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.minHost = minH
+	s.maxHost = maxH
+	if s.nextHost < minH || s.nextHost > maxH {
+		s.nextHost = minH
+	}
 }
 
 // DirectPeerSnapshot describes a connected peer for the web dashboard.
@@ -456,9 +470,17 @@ func (s *DirectUDPServer) allocatePeer(clientID string, addr *net.UDPAddr) *dire
 		existing.resetAddrs(addr)
 		return existing
 	}
+	minH := s.minHost
+	maxH := s.maxHost
+	if minH == 0 {
+		minH = 100
+	}
+	if maxH < minH {
+		maxH = 250
+	}
 	host := s.nextHost
-	if host < 100 || host > 250 {
-		host = 100
+	if host < minH || host > maxH {
+		host = minH
 	}
 	s.nextHost = host + 1
 	ip := [4]byte{172, 112, 224, host}

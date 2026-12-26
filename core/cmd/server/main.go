@@ -98,6 +98,7 @@ func main() {
 		if err != nil {
 			log.Printf("[SERVER] Warning: direct UDP listen %s failed: %v", *udpListen, err)
 		} else {
+			udpSrv.SetHostRange(100, 179)
 			log.Printf("[SERVER] Direct UDP listener active on %s (mode=%s)", *udpListen, mode)
 		}
 	}
@@ -112,6 +113,7 @@ func main() {
 		if err != nil {
 			log.Printf("[SERVER] Warning: Jitsi UDP listen %s failed: %v", *jitsiListen, err)
 		} else {
+			jitsiUdpSrv.SetHostRange(180, 250)
 			log.Printf("[SERVER] Jitsi UDP listener active on %s (mode=%s)", *jitsiListen, mode)
 		}
 	}

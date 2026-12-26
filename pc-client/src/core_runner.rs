@@ -238,6 +238,13 @@ impl CoreRunner {
 
     fn start_inner(&self, cfg: &TunnelConfig, already_healed: bool) {
         self.stop();
+        if cfg.room_url.trim().is_empty() && cfg.wrtc_mode.trim() != "tcp_direct" {
+            if let Ok(mut t) = self.telemetry.lock() {
+                t.status = ConnStatus::Error("Укажите ссылку звонка".into());
+                t.logs.push("[ERR] Не указана ссылка звонка".into());
+            }
+            return;
+        }
         let Some(bin) = Self::find_core_binary() else {
             if let Ok(mut t) = self.telemetry.lock() {
                 t.status = ConnStatus::Error("Не найден wrtctun-core.exe".into());

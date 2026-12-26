@@ -1668,6 +1668,46 @@ object TunnelManager {
             return
         }
 
+        val activeOrRoom = cfg.activeRoom.trim().takeIf { it.isNotEmpty() } ?: cfg.roomUrl.trim()
+        val effectiveWrtcMode = resolveModeForRoom(activeOrRoom, cfg.wrtcMode)
+        if (activeOrRoom.isBlank() && effectiveWrtcMode != "tcp_direct") {
+            addLog("[ERR] Не указана ссылка звонка")
+            _state.update {
+                it.copy(
+                    status = TunnelStatus.ERROR,
+                    statusText = "Укажите ссылку звонка",
+                    stepLabel = "Создайте или вставьте ссылку в Профиле",
+                )
+            }
+            return
+        }
+        var targetAddr = ""
+        if (effectiveWrtcMode == "turn_direct" || effectiveWrtcMode == "turn_postgres" || effectiveWrtcMode == "tcp_direct") {
+            val defaultPort = when (effectiveWrtcMode) {
+                "tcp_direct" -> "51822"
+                "turn_postgres" -> "51823"
+                else -> "51821"
+            }
+            val srvHost = loadServerConfig(context).sshHost.trim()
+            targetAddr = cfg.serverUdp.trim().ifBlank {
+                if (srvHost.isNotBlank()) "$srvHost:$defaultPort" else ""
+            }
+            if (effectiveWrtcMode == "turn_postgres" && targetAddr.endsWith(":51821")) {
+                targetAddr = targetAddr.removeSuffix(":51821") + ":51823"
+            }
+            if (targetAddr.isBlank()) {
+                addLog("[ERR] Укажите VPS адрес (например 203.0.113.10:$defaultPort) в Профиле или IP во вкладке Сервер")
+                _state.update {
+                    it.copy(
+                        status = TunnelStatus.ERROR,
+                        statusText = "Укажите IP:порт VPS",
+                        stepLabel = "Проверьте адрес сервера в Профиле",
+                    )
+                }
+                return
+            }
+        }
+
         _state.update {
             it.copy(
                 status = TunnelStatus.CONNECTING,
@@ -1697,12 +1737,10 @@ object TunnelManager {
         scope.launch {
             val sockName = TunFdBridge.newSocketName()
             val devId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "android"
-            val activeOrRoom = cfg.activeRoom.trim().takeIf { it.isNotEmpty() } ?: cfg.roomUrl.trim()
-            val effectiveWrtcMode = resolveModeForRoom(activeOrRoom, cfg.wrtcMode)
             val cmd = mutableListOf(
                 bin.absolutePath,
                 "-mode", "rawtun",
-                "-room", (cfg.activeRoom.trim().takeIf { it.isNotEmpty() } ?: cfg.roomUrl.trim()),
+                "-room", activeOrRoom,
                 "-password", cfg.password,
                 "-wrtc-mode", effectiveWrtcMode,
                 "-profile", cfg.profile,
@@ -1723,25 +1761,6 @@ object TunnelManager {
                 cmd.add("-adblock")
             }
             if (effectiveWrtcMode == "turn_direct" || effectiveWrtcMode == "turn_postgres" || effectiveWrtcMode == "tcp_direct") {
-                val defaultPort = when (effectiveWrtcMode) {
-                    "tcp_direct" -> "51822"
-                    "turn_postgres" -> "51823"
-                    else -> "51821"
-                }
-                val srvHost = loadServerConfig(context).sshHost.trim()
-                var targetAddr = cfg.serverUdp.trim().ifBlank {
-                    if (srvHost.isNotBlank()) "$srvHost:$defaultPort" else ""
-                }
-                if (effectiveWrtcMode == "turn_postgres" && targetAddr.endsWith(":51821")) {
-                    targetAddr = targetAddr.removeSuffix(":51821") + ":51823"
-                }
-                if (targetAddr.isBlank()) {
-                    addLog("[ERR] Укажите VPS адрес (например 203.0.113.10:$defaultPort) в Профиле или IP во вкладке Сервер")
-                    _state.update { it.copy(status = TunnelStatus.ERROR, statusText = "Укажите IP:порт VPS") }
-                    WrtcVpnService.instance?.stopVpn()
-                    context.stopService(Intent(context, WrtcVpnService::class.java))
-                    return@launch
-                }
                 cmd.add(if (effectiveWrtcMode == "tcp_direct") "-server-tcp" else "-server-udp")
                 cmd.add(targetAddr)
                 if ((effectiveWrtcMode == "turn_direct" || effectiveWrtcMode == "turn_postgres") && !cfg.useTurn) {
