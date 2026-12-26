@@ -129,67 +129,29 @@ func DeployAndStart(ctx context.Context, cfg DeployConfig, logFn func(string)) e
 	logFn("[3/6] Остановка старого сервиса и загрузка wrtctun-server...")
 	_, _ = runCmd(client, "systemctl stop wrtctun-server 2>/dev/null || true", nil)
 
-	f, err := os.Open(cfg.BinPath)
-	if err != nil {
-		return fmt.Errorf("open local server binary %s: %w", cfg.BinPath, err)
+	srvArch := "amd64"
+	if strings.Contains(strings.ToLower(arch), "aarch64") || strings.Contains(strings.ToLower(arch), "arm64") {
+		srvArch = "arm64"
 	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	total := st.Size()
-
-	sess, err := client.NewSession()
-	if err != nil {
-		return err
-	}
-	stdin, err := sess.StdinPipe()
-	if err != nil {
-		sess.Close()
-		return err
-	}
-	if err := sess.Start("cat > /usr/local/bin/wrtctun-server.tmp && chmod +x /usr/local/bin/wrtctun-server.tmp && mv /usr/local/bin/wrtctun-server.tmp /usr/local/bin/wrtctun-server"); err != nil {
-		sess.Close()
-		return fmt.Errorf("remote upload start: %w", err)
-	}
-
-	buf := make([]byte, 64*1024)
-	var sent int64
-	lastPct := -1
-	for {
-		n, rerr := f.Read(buf)
-		if n > 0 {
-			if _, werr := stdin.Write(buf[:n]); werr != nil {
-				stdin.Close()
-				sess.Close()
-				return fmt.Errorf("upload write: %w", werr)
-			}
-			sent += int64(n)
-			if total > 0 {
-				pct := int((sent * 100) / total)
-				if pct/20 > lastPct/20 {
-					lastPct = pct
-					logFn(fmt.Sprintf("[3/6] Загружено %d%% (%.1f / %.1f MB)", pct, float64(sent)/(1024*1024), float64(total)/(1024*1024)))
-				}
-			}
+	ghURL := fmt.Sprintf("https://raw.githubusercontent.com/VSd223/WrtcTun/main/server/bin/wrtctun-server-linux-%s", srvArch)
+	logFn("[3/6] Пробую скачать свежее ядро с GitHub (" + srvArch + ")...")
+	ghCmd := fmt.Sprintf(
+		"(curl -fsSL --connect-timeout 8 --max-time 45 %q -o /usr/local/bin/wrtctun-server.tmp || wget -qT 15 -O /usr/local/bin/wrtctun-server.tmp %q) && "+
+			"[ -s /usr/local/bin/wrtctun-server.tmp ] && chmod +x /usr/local/bin/wrtctun-server.tmp && "+
+			"mv /usr/local/bin/wrtctun-server.tmp /usr/local/bin/wrtctun-server && echo GH_OK",
+		ghURL, ghURL,
+	)
+	ghOut, ghErr := runCmd(client, ghCmd, nil)
+	if ghErr == nil && strings.Contains(ghOut, "GH_OK") {
+		logFn("[3/6] Свежее ядро скачано с GitHub в /usr/local/bin/wrtctun-server")
+	} else {
+		_, _ = runCmd(client, "rm -f /usr/local/bin/wrtctun-server.tmp", nil)
+		logFn("[3/6] GitHub недоступен с VPS, загружаю встроенный бинарник из приложения...")
+		if err := uploadLocalServerBinary(client, cfg.BinPath, logFn); err != nil {
+			return err
 		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			stdin.Close()
-			sess.Close()
-			return rerr
-		}
+		logFn("[3/6] Бинарник загружен в /usr/local/bin/wrtctun-server")
 	}
-	_ = stdin.Close()
-	if err := sess.Wait(); err != nil {
-		sess.Close()
-		return fmt.Errorf("upload finish: %w", err)
-	}
-	sess.Close()
-	logFn("[3/6] Бинарник загружен в /usr/local/bin/wrtctun-server")
 
 	logFn("[4/6] Настройка ip_forward=1 и iptables NAT (MASQUERADE)...")
 	natCmd := fmt.Sprintf(
@@ -315,4 +277,69 @@ func ServerAction(ctx context.Context, host, port, user, password, privateKey, a
 	}
 	_, err = runCmd(client, cmd, logFn)
 	return err
+}
+
+
+func uploadLocalServerBinary(client *ssh.Client, binPath string, logFn func(string)) error {
+	f, err := os.Open(binPath)
+	if err != nil {
+		return fmt.Errorf("open local server binary %s: %w", binPath, err)
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	total := st.Size()
+
+	sess, err := client.NewSession()
+	if err != nil {
+		return err
+	}
+	stdin, err := sess.StdinPipe()
+	if err != nil {
+		sess.Close()
+		return err
+	}
+	if err := sess.Start("cat > /usr/local/bin/wrtctun-server.tmp && chmod +x /usr/local/bin/wrtctun-server.tmp && mv /usr/local/bin/wrtctun-server.tmp /usr/local/bin/wrtctun-server"); err != nil {
+		sess.Close()
+		return fmt.Errorf("remote upload start: %w", err)
+	}
+
+	buf := make([]byte, 64*1024)
+	var sent int64
+	lastPct := -1
+	for {
+		n, rerr := f.Read(buf)
+		if n > 0 {
+			if _, werr := stdin.Write(buf[:n]); werr != nil {
+				stdin.Close()
+				sess.Close()
+				return fmt.Errorf("upload write: %w", werr)
+			}
+			sent += int64(n)
+			if total > 0 {
+				pct := int((sent * 100) / total)
+				if pct/20 > lastPct/20 {
+					lastPct = pct
+					logFn(fmt.Sprintf("[3/6] Загружено %d%% (%.1f / %.1f MB)", pct, float64(sent)/(1024*1024), float64(total)/(1024*1024)))
+				}
+			}
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			stdin.Close()
+			sess.Close()
+			return rerr
+		}
+	}
+	_ = stdin.Close()
+	if err := sess.Wait(); err != nil {
+		sess.Close()
+		return fmt.Errorf("upload finish: %w", err)
+	}
+	sess.Close()
+	return nil
 }
