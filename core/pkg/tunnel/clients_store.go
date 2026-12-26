@@ -265,6 +265,9 @@ func (s *ClientStore) SyncInstalledProtocols(mode string, rooms []string) {
 	if m == "all" || m == "turn_direct" {
 		specs = append(specs, protoSpec{"inst_turn_direct", "Основной TURN (:51821)", "turn_direct", 4})
 	}
+	if m == "all" || m == "turn_postgres" {
+		specs = append(specs, protoSpec{"inst_turn_postgres", "Основной Jitsi TURN (:51823)", "turn_postgres", 4})
+	}
 	if m == "sfu" || m == "media_video" || (m == "all" && len(cleanRooms) > 0) {
 		specs = append(specs, protoSpec{"inst_sfu", "Основной SFU (Видео / WS)", "media_video", 2})
 	}

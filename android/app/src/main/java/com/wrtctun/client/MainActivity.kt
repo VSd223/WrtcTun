@@ -433,6 +433,18 @@ fun WrtcTunApp(importedCfgTrigger: Int = 0) {
                             idsToReplace.add(turnId)
                             newEntries.add(SavedProfileEntry(id = turnId, name = "$hostTitle • DION", config = turnCfg))
 
+                            val jitsiRoom = "wrtc://jitsi.postgrespro.ru/wt${(100000..999999).random()}"
+                            val jitsiCfg = cfg.copy(
+                                roomUrl = jitsiRoom,
+                                password = srvCfg.tunnelPassword,
+                                profile = srvCfg.profile,
+                                wrtcMode = "turn_postgres",
+                                serverUdp = if (host.isNotBlank()) "$host:51823" else cfg.serverUdp,
+                            )
+                            val jitsiId = "srv_${hostKey}_jitsi"
+                            idsToReplace.add(jitsiId)
+                            newEntries.add(SavedProfileEntry(id = jitsiId, name = "$hostTitle • Jitsi", config = jitsiCfg))
+
                             val updated = existing.filterNot { it.id in idsToReplace } + newEntries
                             TunnelManager.saveSavedProfiles(context, updated)
 
@@ -512,6 +524,10 @@ fun WrtcTunApp(importedCfgTrigger: Int = 0) {
                                 val isPesochnitsaOnly = srvCfg.serverMode == "sfu" && pesochnitsaRooms.isNotEmpty() && ktalkRooms.isEmpty()
                                 val targetRoomStr = when {
                                     srvCfg.serverMode == "turn_direct" -> dionRooms.joinToString(",").ifBlank { cfg.roomUrl }
+                                    srvCfg.serverMode == "turn_postgres" -> {
+                                        if (srvCfg.roomUrl.contains("postgrespro.ru", ignoreCase = true)) srvCfg.roomUrl
+                                        else "wrtc://jitsi.postgrespro.ru/wt${(100000..999999).random()}"
+                                    }
                                     isPesochnitsaOnly -> pesochnitsaRooms.joinToString(",")
                                     else -> srvCfg.roomUrl
                                 }
@@ -523,7 +539,12 @@ fun WrtcTunApp(importedCfgTrigger: Int = 0) {
                                     serverUdp = if (host.isNotBlank()) "$host:$port" else cfg.serverUdp,
                                 )
                                 val profSuffix = if (isPesochnitsaOnly) "pesochnitsa" else srvCfg.serverMode
-                                val profName = if (isPesochnitsaOnly) "$hostTitle • Pesochnitsa" else "$hostTitle • ${srvCfg.serverMode}"
+                                val profName = when {
+                                    isPesochnitsaOnly -> "$hostTitle • Pesochnitsa"
+                                    srvCfg.serverMode == "turn_postgres" -> "$hostTitle • Jitsi"
+                                    srvCfg.serverMode == "turn_direct" -> "$hostTitle • DION"
+                                    else -> "$hostTitle • ${srvCfg.serverMode}"
+                                }
                                 val profId = "srv_${hostKey}_$profSuffix"
                                 idsToReplace.add(profId)
                                 newEntries.add(SavedProfileEntry(id = profId, name = profName, config = nextCfg))
