@@ -38,36 +38,36 @@
 
 | Компонент | Ключевые функции |
 | :--- | :--- |
-| **Ядро (Go)** | • `turn_direct` — агрегация до **36** параллельных TURN-воркеров (UDP/TCP) с шифрованием ASTP<br>• `media_video` / `ws` / `ws_turbo` / `split_ws` / `auto` — инкапсуляция в WebRTC RTP/VP8 и DataChannel/WS<br>• Встроенный локальный DNS-фильтр рекламы и телеметрии (`-adblock`) без сторонних зависимостей |
-| **ПК-клиент (Rust)** | • Режим **TUN (Wintun)** для всего трафика и **Proxy (SOCKS5/HTTP)** с системным прокси<br>• Современный безрамочный интерфейс с 4 темами, 3D-сферой частиц, Jelly-слайдером и управлением с клавиатуры<br>• Импорт/экспорт профилей (`wrtctun://`, JSON), встроенный редактор профилей и SSH-деплой на VPS |
-| **Android-клиент (Kotlin)** | • Поддержка новых (`arm64-v8a`, `x86_64`) и старых устройств (`armeabi-v7a`, `x86`), плюс универсальный APK<br>• Раздельное туннелирование (Blacklist / Whitelist приложений, локальные подсети, автообновляемые списки)<br>• Реальный HTTP-пинг через фоновый туннель, экспорт логов в `.txt`, встроенный SSH-деплой и автообновление |
+| **Ядро (Go)** | • `turn_direct` (**DION**, `:51821/udp`) — агрегация до **36** параллельных TURN-воркеров с шифрованием ASTP, фильтрацией облачных комнат (`is_on_cloud`), батчингом `1320/8`, буферами **8 МБ** и энергосберегающим keepalive (`8s`)<br>• `turn_postgres` (**Jitsi МСК TURN**, `:51823/udp`) — новый транспорт через BOSH + XMPP `extdisco:2` (`udp://` и `tls://` TURN-релеи) на отдельном серверном порту<br>• `media_video` / `ws` / `ws_turbo` / `split_ws` / `auto` — инкапсуляция в WebRTC RTP/VP8 и DataChannel/WS<br>• Встроенный локальный DNS-фильтр рекламы и телеметрии (`-adblock`) без сторонних зависимостей |
+| **ПК-клиент (Rust)** | • Режим **TUN (Wintun)** для всего трафика и **Proxy (SOCKS5/HTTP)** с системным прокси<br>• Современный безрамочный интерфейс с 4 темами, 3D-сферой частиц, Jelly-слайдером и управлением с клавиатуры<br>• Автоопределение протокола по ссылке, генерация ссылок `DION` / `Jitsi` в редакторе, автозащита нерабочих звонков и передача модели устройства<br>• Импорт/экспорт профилей (`wrtctun://`, JSON), встроенный редактор профилей и SSH-деплой на VPS |
+| **Android-клиент (Kotlin)** | • Поддержка новых (`arm64-v8a`, `x86_64`) и старых устройств (`armeabi-v7a`, `x86`), плюс универсальный APK<br>• Оптимизация батареи (кратковременный `WakeLock` + Doze-монитор) без разрывов во сне<br>• Автозащита нерабочих звонков, кнопка «Остановить» в тестах, автоопределение протокола по ссылке и передача модели устройства<br>• Раздельное туннелирование (Blacklist / Whitelist приложений, локальные подсети, автообновляемые списки), HTTP-пинг и SSH-деплой |
 | **Серверная 3x-UI панель** | • Мониторинг CPU %, RAM, аптайма и стабильности соединений в реальном времени<br>• Живой график скорости Uplink/Downlink, управление профилями с лимитом трафика/дней и выходом (WARP / Xray) |
 
 ---
 
 ## 📥 Установка
 
-Все готовые сборки доступны на странице [GitHub Releases (v1.0.0)](https://github.com/VSd223/WrtcTun/releases/latest):
+Все готовые сборки доступны на странице [GitHub Releases (v1.1.1)](https://github.com/VSd223/WrtcTun/releases/latest):
 
 ### 📱 Android (7.0+ / API 24+)
 
 **Универсальный установщик (подойдёт для любого устройства):**
-- 📦 [**app-universal-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.0.0/app-universal-release.apk) — единый APK со всеми архитектурами внутри
+- 📦 [**app-universal-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.1/app-universal-release.apk) — единый APK со всеми архитектурами внутри
 
 **Отдельные сборки под конкретную архитектуру (меньше размер):**
 | Файл | Для каких устройств |
 | :--- | :--- |
-| [**app-arm64-v8a-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.0.0/app-arm64-v8a-release.apk) | Современные 64-битные ARM-смартфоны *(рекомендуется)* |
-| [**app-armeabi-v7a-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.0.0/app-armeabi-v7a-release.apk) | Старые 32-битные ARM-устройства |
-| [**app-x86_64-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.0.0/app-x86_64-release.apk) | 64-битные x86_64 планшеты и эмуляторы |
-| [**app-x86-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.0.0/app-x86-release.apk) | 32-битные x86 устройства и эмуляторы |
+| [**app-arm64-v8a-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.1/app-arm64-v8a-release.apk) | Современные 64-битные ARM-смартфоны *(рекомендуется)* |
+| [**app-armeabi-v7a-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.1/app-armeabi-v7a-release.apk) | Старые 32-битные ARM-устройства |
+| [**app-x86_64-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.1/app-x86_64-release.apk) | 64-битные x86_64 планшеты и эмуляторы |
+| [**app-x86-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.1/app-x86-release.apk) | 32-битные x86 устройства и эмуляторы |
 
 ### 🖥 ПК версия (Windows x64)
 
 | Вариант | Описание |
 | :--- | :--- |
-| 🛠 [**WrtcTun-PC-Setup-x64.exe**](https://github.com/VSd223/WrtcTun/releases/download/v1.0.0/WrtcTun-PC-Setup-x64.exe) | **Установщик Windows** — автоматическая установка в `%LOCALAPPDATA%\WrtcTun`, ярлыки на рабочий стол и в меню «Пуск», удаление через Windows |
-| 📦 [**WrtcTun-PC-Windows-x64.zip**](https://github.com/VSd223/WrtcTun/releases/download/v1.0.0/WrtcTun-PC-Windows-x64.zip) | **Portable-версия** — распакуйте в любую папку и запустите `wrtctun-pc.exe` |
+| 🛠 [**WrtcTun-PC-Setup-x64.exe**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.1/WrtcTun-PC-Setup-x64.exe) | **Установщик Windows** — автоматическая установка в `%LOCALAPPDATA%\WrtcTun`, ярлыки на рабочий стол и в меню «Пуск», удаление через Windows |
+| 📦 [**WrtcTun-PC-Windows-x64.zip**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.1/WrtcTun-PC-Windows-x64.zip) | **Portable-версия** — распакуйте в любую папку и запустите `wrtctun-pc.exe` |
 
 > [!TIP]
 > На Windows для режима **TUN (весь трафик)** запускайте `wrtctun-pc.exe` от имени администратора. Режим **Proxy (SOCKS5 / HTTP)** работает без прав администратора.
