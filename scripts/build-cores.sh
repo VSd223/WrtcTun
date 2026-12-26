@@ -26,8 +26,7 @@ for spec in \
   GOOS="$os" GOARCH="$arch" go build -ldflags="-s -w" -o "$DIST_SERVER/$os-$arch/$bin" ./cmd/server
   echo "  [OK] $DIST_SERVER/$os-$arch/$bin"
 done
-cp "$DIST_SERVER/linux-amd64/wrtctun-server-linux-amd64" "$CORE_BIN/wrtctun-server-linux-amd64"
-cp "$DIST_SERVER/linux-amd64/wrtctun-server-linux-amd64" "$ANDROID_ASSETS/wrtctun-server-linux-amd64"
+# Server binary is compiled directly on VPS from GitHub Go source (no bundled binary in apps)
 
 echo "==> Building desktop/Linux client cores..."
 for spec in \

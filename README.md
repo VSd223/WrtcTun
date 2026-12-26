@@ -99,7 +99,7 @@ WrtcTun/
 │   ├── src/               # Модули интерфейса, runner ядра, модели конфигов
 │   └── assets/            # Иконка приложения
 ├── android/               # Android-клиент (Kotlin + Jetpack Compose)
-├── server/                # Скрипт ручной установки сервера с GitHub (install.sh + bin)
+├── server/                # Скрипт ручной установки и сборки сервера с GitHub (install.sh)
 ├── docs/screenshots/      # Скриншоты ПК и Android версий
 ├── scripts/               # Скрипты сборки ядер под все платформы
 │   ├── build-cores.ps1    # Windows PowerShell (Linux/Win/macOS + Android 4 ABI)

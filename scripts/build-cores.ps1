@@ -50,8 +50,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Failed building server $($t.OS)/$($t.Arch)" }
         Write-Host "  [OK] $outPath"
     }
-    Copy-Item -Force (Join-Path $DistServer "linux-amd64\wrtctun-server-linux-amd64") (Join-Path $CoreBin "wrtctun-server-linux-amd64")
-    Copy-Item -Force (Join-Path $DistServer "linux-amd64\wrtctun-server-linux-amd64") (Join-Path $AndroidAssets "wrtctun-server-linux-amd64")
+    # Server binary is compiled directly on VPS from GitHub Go source (no bundled binary in apps)
 
     Write-Host "==> Building desktop/server client cores..." -ForegroundColor Cyan
     foreach ($t in @(

@@ -6,9 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"net"
-	"os"
 	"strings"
 	"time"
 
@@ -126,32 +124,47 @@ func DeployAndStart(ctx context.Context, cfg DeployConfig, logFn func(string)) e
 	}
 	logFn("[2/6] Внешний интерфейс: " + iface)
 
-	logFn("[3/6] Остановка старого сервиса и загрузка wrtctun-server...")
+	logFn("[3/6] Остановка старого сервиса и сборка wrtctun-server из исходников GitHub...")
 	_, _ = runCmd(client, "systemctl stop wrtctun-server 2>/dev/null || true", nil)
 
 	srvArch := "amd64"
 	if strings.Contains(strings.ToLower(arch), "aarch64") || strings.Contains(strings.ToLower(arch), "arm64") {
 		srvArch = "arm64"
 	}
-	ghURL := fmt.Sprintf("https://raw.githubusercontent.com/VSd223/WrtcTun/main/server/bin/wrtctun-server-linux-%s", srvArch)
-	logFn("[3/6] Пробую скачать свежее ядро с GitHub (" + srvArch + ")...")
-	ghCmd := fmt.Sprintf(
-		"(curl -fsSL --connect-timeout 8 --max-time 45 %q -o /usr/local/bin/wrtctun-server.tmp || wget -qT 15 -O /usr/local/bin/wrtctun-server.tmp %q) && "+
-			"[ -s /usr/local/bin/wrtctun-server.tmp ] && chmod +x /usr/local/bin/wrtctun-server.tmp && "+
-			"mv /usr/local/bin/wrtctun-server.tmp /usr/local/bin/wrtctun-server && echo GH_OK",
-		ghURL, ghURL,
-	)
-	ghOut, ghErr := runCmd(client, ghCmd, nil)
-	if ghErr == nil && strings.Contains(ghOut, "GH_OK") {
-		logFn("[3/6] Свежее ядро скачано с GitHub в /usr/local/bin/wrtctun-server")
-	} else {
-		_, _ = runCmd(client, "rm -f /usr/local/bin/wrtctun-server.tmp", nil)
-		logFn("[3/6] GitHub недоступен с VPS, загружаю встроенный бинарник из приложения...")
-		if err := uploadLocalServerBinary(client, cfg.BinPath, logFn); err != nil {
-			return err
-		}
-		logFn("[3/6] Бинарник загружен в /usr/local/bin/wrtctun-server")
+	logFn("[3/6] Подготовка git/Go и сборка ядра под " + srvArch + " на сервере (15-40 сек)...")
+	buildCmd := fmt.Sprintf(`set -e
+export PATH="/usr/local/go/bin:$PATH"
+if ! command -v git >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1 || ! command -v tar >/dev/null 2>&1; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq && apt-get install -y -qq git curl tar ca-certificates >/dev/null
+fi
+NEED_GO=1
+if command -v go >/dev/null 2>&1; then
+  GV=$(go version 2>/dev/null | sed -n 's/.*go\([0-9]*\.[0-9]*\).*/\1/p')
+  if [ -n "$GV" ] && [ "$(printf '%%s\n1.27\n' "$GV" | sort -V | head -n1)" = "1.27" ]; then
+    NEED_GO=0
+  fi
+fi
+if [ "$NEED_GO" = "1" ]; then
+  curl -fsSL --connect-timeout 15 --max-time 120 "https://go.dev/dl/go1.27.2.linux-%s.tar.gz" -o /tmp/go.tar.gz
+  rm -rf /usr/local/go && tar -C /usr/local -xzf /tmp/go.tar.gz && rm -f /tmp/go.tar.gz
+  export PATH="/usr/local/go/bin:$PATH"
+fi
+TMP_SRC="/tmp/wrtctun-src-$$"
+rm -rf "$TMP_SRC"
+git clone --depth 1 https://github.com/VSd223/WrtcTun.git "$TMP_SRC"
+cd "$TMP_SRC/core"
+GOTOOLCHAIN=auto CGO_ENABLED=0 go build -ldflags="-s -w" -o /usr/local/bin/wrtctun-server.tmp ./cmd/server
+chmod +x /usr/local/bin/wrtctun-server.tmp
+mv /usr/local/bin/wrtctun-server.tmp /usr/local/bin/wrtctun-server
+rm -rf "$TMP_SRC"
+echo BUILD_OK`, srvArch)
+
+	buildOut, buildErr := runCmd(client, buildCmd, logFn)
+	if buildErr != nil || !strings.Contains(buildOut, "BUILD_OK") {
+		return fmt.Errorf("сборка wrtctun-server на сервере не удалась: %v", buildErr)
 	}
+	logFn("[3/6] Ядро скомпилировано из исходников GitHub в /usr/local/bin/wrtctun-server")
 
 	logFn("[4/6] Настройка ip_forward=1 и iptables NAT (MASQUERADE)...")
 	natCmd := fmt.Sprintf(
@@ -280,66 +293,3 @@ func ServerAction(ctx context.Context, host, port, user, password, privateKey, a
 }
 
 
-func uploadLocalServerBinary(client *ssh.Client, binPath string, logFn func(string)) error {
-	f, err := os.Open(binPath)
-	if err != nil {
-		return fmt.Errorf("open local server binary %s: %w", binPath, err)
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	total := st.Size()
-
-	sess, err := client.NewSession()
-	if err != nil {
-		return err
-	}
-	stdin, err := sess.StdinPipe()
-	if err != nil {
-		sess.Close()
-		return err
-	}
-	if err := sess.Start("cat > /usr/local/bin/wrtctun-server.tmp && chmod +x /usr/local/bin/wrtctun-server.tmp && mv /usr/local/bin/wrtctun-server.tmp /usr/local/bin/wrtctun-server"); err != nil {
-		sess.Close()
-		return fmt.Errorf("remote upload start: %w", err)
-	}
-
-	buf := make([]byte, 64*1024)
-	var sent int64
-	lastPct := -1
-	for {
-		n, rerr := f.Read(buf)
-		if n > 0 {
-			if _, werr := stdin.Write(buf[:n]); werr != nil {
-				stdin.Close()
-				sess.Close()
-				return fmt.Errorf("upload write: %w", werr)
-			}
-			sent += int64(n)
-			if total > 0 {
-				pct := int((sent * 100) / total)
-				if pct/20 > lastPct/20 {
-					lastPct = pct
-					logFn(fmt.Sprintf("[3/6] Загружено %d%% (%.1f / %.1f MB)", pct, float64(sent)/(1024*1024), float64(total)/(1024*1024)))
-				}
-			}
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			stdin.Close()
-			sess.Close()
-			return rerr
-		}
-	}
-	_ = stdin.Close()
-	if err := sess.Wait(); err != nil {
-		sess.Close()
-		return fmt.Errorf("upload finish: %w", err)
-	}
-	sess.Close()
-	return nil
-}

@@ -522,9 +522,7 @@ impl CoreRunner {
                 cmd.args(["-ssh-key", &key_path.to_string_lossy()]);
             }
             if act == "deploy" {
-                let srv_bin = bin.parent().unwrap_or(std::path::Path::new(".")).join("wrtctun-server-linux-amd64");
                 cmd.args([
-                    "-srv-bin", &srv_bin.to_string_lossy(),
                     "-room", srv.room_url.trim(),
                     "-password", &srv.tunnel_password,
                     "-srv-mode", srv.server_mode.trim(),

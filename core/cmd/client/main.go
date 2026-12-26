@@ -168,7 +168,7 @@ func main() {
 			fmt.Printf("DEPLOY|error|%v\n", kErr)
 			os.Exit(1)
 		}
-		if *sshHost == "" || (*sshPass == "" && keyPEM == "") || *password == "" || *srvBin == "" || (*srvMode != "turn_direct" && *srvMode != "turn_postgres" && *srvMode != "tcp_direct" && *roomURL == "") {
+		if *sshHost == "" || (*sshPass == "" && keyPEM == "") || *password == "" || (*srvMode != "turn_direct" && *srvMode != "turn_postgres" && *srvMode != "tcp_direct" && *roomURL == "") {
 			fmt.Println("DEPLOY|error|Заполните IP, SSH пароль или ключ, пароль туннеля (и комнату для SFU)")
 			os.Exit(1)
 		}

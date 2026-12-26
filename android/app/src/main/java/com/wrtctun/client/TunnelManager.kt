@@ -776,14 +776,6 @@ object TunnelManager {
         }
     }
 
-    private fun extractServerBinary(context: Context): File {
-        val outFile = File(context.filesDir, "wrtctun-server-linux-amd64")
-        context.assets.open("wrtctun-server-linux-amd64").use { inp ->
-            outFile.outputStream().use { out -> inp.copyTo(out) }
-        }
-        return outFile
-    }
-
     fun deployServer(context: Context, srvCfg: ServerDeployConfig, overrideRooms: String? = null) {
         if (_state.value.deployRunning) return
         saveServerConfig(context, srvCfg)
@@ -810,8 +802,7 @@ object TunnelManager {
 
         scope.launch {
             try {
-                addDeployLog("[PREP] Распаковка бинарника wrtctun-server-linux-amd64...")
-                val srvBin = extractServerBinary(context)
+                addDeployLog("[PREP] Подготовка удалённой сборки ядра с GitHub...")
                 val cmd = mutableListOf(
                     bin.absolutePath,
                     "-mode", "deploy",
@@ -819,7 +810,6 @@ object TunnelManager {
                     "-ssh-port", srvCfg.sshPort.trim().ifEmpty { "22" },
                     "-ssh-user", srvCfg.sshUser.trim().ifEmpty { "root" },
                     "-ssh-pass", srvCfg.sshPass,
-                    "-srv-bin", srvBin.absolutePath,
                     "-room", (overrideRooms?.trim()?.takeIf { it.isNotEmpty() } ?: srvCfg.roomUrl.trim()),
                     "-password", srvCfg.tunnelPassword,
                     "-profile", srvCfg.profile,

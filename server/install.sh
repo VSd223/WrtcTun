@@ -88,30 +88,27 @@ cleanup_old_installation() {
 install_binary() {
   local arch
   arch=$(detect_arch)
-  if ! command -v curl >/dev/null 2>&1; then
-    apt-get update -qq && apt-get install -y -qq curl >/dev/null
+  [[ "${arch}" == "unknown" ]] && arch="amd64"
+
+  log_info "Подготовка git/Go и сборка wrtctun-server из исходников GitHub (${arch})..."
+  if ! command -v curl >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1 || ! command -v tar >/dev/null 2>&1; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq && apt-get install -y -qq curl git tar ca-certificates >/dev/null
   fi
 
-  if [[ "${arch}" == "amd64" || "${arch}" == "arm64" ]]; then
-    local url="${REPO_RAW}/server/bin/wrtctun-server-linux-${arch}"
-    log_info "Скачиваю ядро wrtctun-server (${arch}) с GitHub..."
-    if curl -fSL --retry 3 -o "${BIN_PATH}" "${url}"; then
-      chmod +x "${BIN_PATH}"
-      log_ok "Бинарник установлен: ${BIN_PATH}"
-      return 0
+  export PATH="/usr/local/go/bin:${PATH}"
+  local need_go=1
+  if command -v go >/dev/null 2>&1; then
+    local gv
+    gv=$(go version 2>/dev/null | sed -n 's/.*go\([0-9]*\.[0-9]*\).*/\1/p' || true)
+    if [[ -n "${gv}" ]] && [[ "$(printf '%s\n1.27\n' "${gv}" | sort -V | head -n1)" == "1.27" ]]; then
+      need_go=0
     fi
-    log_warn "Не удалось скачать готовый бинарник, пробую собрать из исходников..."
   fi
-
-  log_info "Сборка wrtctun-server из исходников GitHub..."
-  if ! command -v git >/dev/null 2>&1; then
-    apt-get update -qq && apt-get install -y -qq git >/dev/null
-  fi
-  if ! command -v go >/dev/null 2>&1; then
-    local go_arch="${arch}"
-    [[ "${go_arch}" == "unknown" ]] && go_arch="amd64"
+  if [[ "${need_go}" == "1" ]]; then
     local go_ver="1.27.2"
-    curl -fSL "https://go.dev/dl/go${go_ver}.linux-${go_arch}.tar.gz" -o /tmp/go.tar.gz
+    log_info "Устанавливаю Go ${go_ver} (${arch})..."
+    curl -fsSL "https://go.dev/dl/go${go_ver}.linux-${arch}.tar.gz" -o /tmp/go.tar.gz
     rm -rf /usr/local/go && tar -C /usr/local -xzf /tmp/go.tar.gz && rm -f /tmp/go.tar.gz
     export PATH="/usr/local/go/bin:${PATH}"
   fi
@@ -121,11 +118,12 @@ install_binary() {
   git clone --depth 1 "${REPO_GIT}" "${tmp_src}"
   (
     cd "${tmp_src}/core"
-    GOTOOLCHAIN=auto CGO_ENABLED=0 go build -ldflags="-s -w" -o "${BIN_PATH}" ./cmd/server
+    GOTOOLCHAIN=auto CGO_ENABLED=0 go build -ldflags="-s -w" -o "${BIN_PATH}.tmp" ./cmd/server
   )
-  chmod +x "${BIN_PATH}"
+  chmod +x "${BIN_PATH}.tmp"
+  mv "${BIN_PATH}.tmp" "${BIN_PATH}"
   rm -rf "${tmp_src}"
-  log_ok "Бинарник собран и установлен: ${BIN_PATH}"
+  log_ok "Ядро скомпилировано из исходников GitHub: ${BIN_PATH}"
 }
 
 configure_network() {

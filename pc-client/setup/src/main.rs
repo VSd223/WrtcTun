@@ -14,7 +14,6 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 static PAYLOAD_PC: &[u8] = include_bytes!("../payload/wrtctun-pc.exe.gz");
 static PAYLOAD_CORE: &[u8] = include_bytes!("../payload/wrtctun-core.exe.gz");
-static PAYLOAD_SERVER: &[u8] = include_bytes!("../payload/wrtctun-server-linux-amd64.gz");
 static ICON_PNG: &[u8] = include_bytes!("../../assets/icon.png");
 
 const BG: Color32 = Color32::from_rgb(9, 15, 26);
@@ -150,9 +149,6 @@ fn run_install(
 
     let _ = tx.send(InstallMsg::Progress(0.55, "Распаковка Go-ядра (TUN/Proxy)...".into()));
     decompress_to(PAYLOAD_CORE, &dir.join("wrtctun-core.exe"))?;
-
-    let _ = tx.send(InstallMsg::Progress(0.78, "Распаковка серверного образа...".into()));
-    decompress_to(PAYLOAD_SERVER, &dir.join("wrtctun-server-linux-amd64"))?;
 
     if let Ok(cur_exe) = std::env::current_exe() {
         let _ = fs::copy(&cur_exe, dir.join("uninstall.exe"));
@@ -335,7 +331,7 @@ fn do_uninstall(dir: &Path) {
         let _ = fs::remove_dir_all(PathBuf::from(appdata).join("Microsoft\\Windows\\Start Menu\\Programs\\WrtcTun"));
     }
     let _ = Command::new("reg").args(["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\WrtcTun", "/f"]).creation_flags(CREATE_NO_WINDOW).output();
-    for f in ["wrtctun-pc.exe", "wrtctun-core.exe", "wrtctun-server-linux-amd64"] {
+    for f in ["wrtctun-pc.exe", "wrtctun-core.exe"] {
         let _ = fs::remove_file(dir.join(f));
     }
     let cmd = format!("ping 127.0.0.1 -n 2 > nul & rmdir /S /Q \"{}\"", dir.display());
