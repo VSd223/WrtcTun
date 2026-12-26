@@ -9,7 +9,7 @@
 [![Rust](https://img.shields.io/badge/PC%20Client-Rust%20%2B%20egui-DEA584.svg?style=for-the-badge&logo=rust&logoColor=black)](pc-client/Cargo.toml)
 [![Android](https://img.shields.io/badge/Android-API%2024%2B%20(7.0%E2%80%9315)-3DDC84.svg?style=for-the-badge&logo=android&logoColor=white)](android/app/build.gradle.kts)
 
-[Скачать релиз (Android & Windows)](https://github.com/VSd223/WrtcTun/releases/latest) • [Возможности](#-возможности) • [Скриншоты](#-скриншоты) • [Сборка](#-сборка-из-исходников) • [Лицензия](#-лицензия-gnu-gplv3)
+[Скачать релиз (Android & Windows)](https://github.com/VSd223/WrtcTun/releases/latest) • [Установка сервера (VPS)](server/README.md) • [Возможности](#-возможности) • [Скриншоты](#-скриншоты) • [Сборка](#-сборка-из-исходников) • [Лицензия](#-лицензия-gnu-gplv3)
 
 </div>
 
@@ -76,12 +76,13 @@
 
 ### 🖧 Серверная часть (Linux VPS — одной командой с GitHub)
 
-Если не хотите деплоить сервер через приложение по SSH, можно установить или полностью переустановить сервер вручную одной командой (скрипт сам удалит старую версию, спросит метод/пароль, настроит NAT/фаервол и выдаст готовый JSON-конфиг в консоль):
+Если не хотите деплоить сервер через приложение по SSH, можно установить или полностью переустановить сервер вручную одной командой (от oot\):
 
 \\ash
 bash <(curl -sL https://raw.githubusercontent.com/VSd223/WrtcTun/main/server/install.sh)
 \
-Подробнее — в [server/README.md](server/README.md).
+Скрипт сам удалит старую установку, спросит метод (\DION\, \Jitsi/PostgresPro\, \SFU\ или \ll\) и пароль, настроит NAT/фаервол и выведет готовый **JSON-конфиг** в консоль.
+Полная инструкция (какой метод выбрать и как вставить конфиг в Android / ПК) — в [**server/README.md**](server/README.md).
 
 ---
 
