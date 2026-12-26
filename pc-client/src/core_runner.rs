@@ -37,6 +37,12 @@ pub struct CoreTelemetry {
     pub parsed_panel_url: String,
     pub parsed_panel_user: String,
     pub parsed_panel_pass: String,
+    pub dion_gen_running: bool,
+    pub dion_gen_status: String,
+    pub dion_gen_rooms: Vec<String>,
+    pub dion_gen_ready: bool,
+    pub healed_room_url: Option<String>,
+    pub auto_heal_reconnect: bool,
 }
 
 impl Default for CoreTelemetry {
@@ -58,6 +64,12 @@ impl Default for CoreTelemetry {
             parsed_panel_url: String::new(),
             parsed_panel_user: String::new(),
             parsed_panel_pass: String::new(),
+            dion_gen_running: false,
+            dion_gen_status: String::new(),
+            dion_gen_rooms: Vec::new(),
+            dion_gen_ready: false,
+            healed_room_url: None,
+            auto_heal_reconnect: false,
         }
     }
 }
@@ -97,6 +109,33 @@ impl CoreRunner {
         None
     }
 
+    fn humanize_error(raw: &str) -> String {
+        let low = raw.to_lowercase();
+        if low.contains("sasl") || low.contains("invalid-mechanism") || low.contains("not-authorized") {
+            "Ошибка авторизации звонка (XMPP SASL)".into()
+        } else if low.contains("звонок не рабочий") || low.contains("не получены turn") || low.contains("no turn servers") {
+            "Звонок не рабочий — замените ссылку или сервис".into()
+        } else if low.contains("decrypt") || low.contains("bad mac") || low.contains("wrong password") || low.contains("invalid password") {
+            "Пароль неверный или ключ не подходит".into()
+        } else if low.contains("connection refused") || low.contains("no route to host") || low.contains("network is unreachable") || low.contains("dial udp") {
+            "Хост недоступен — проверьте IP:порт сервера".into()
+        } else if low.contains("auth timeout") || (low.contains("turn") && (low.contains("timeout") || low.contains("allocate") || low.contains("failed"))) {
+            "TURN не работает в вашей сети (смените транспорт или метод)".into()
+        } else if low.contains("bosh") || low.contains("xmpp") || low.contains("no such host") || low.contains("i/o timeout") || low.contains("tls:") || low.contains("context deadline") || low.contains("dion") || low.contains("ktalk") || low.contains("postgrespro") {
+            "Сервер звонков в вашей сети не работает".into()
+        } else {
+            let trimmed = raw.split('<').next().unwrap_or(raw).trim();
+            if trimmed.chars().count() > 80 {
+                let s: String = trimmed.chars().take(77).collect();
+                format!("{s}...")
+            } else if trimmed.is_empty() {
+                "Ошибка подключения".into()
+            } else {
+                trimmed.to_string()
+            }
+        }
+    }
+
     fn push_log(tel: &Arc<Mutex<CoreTelemetry>>, line: String) {
         if let Ok(mut t) = tel.lock() {
             t.logs.push(line);
@@ -129,7 +168,75 @@ impl CoreRunner {
         }
     }
 
+    fn is_broken_room_error(raw: &str) -> bool {
+        let low = raw.to_lowercase();
+        low.contains("звонок не рабочий")
+            || low.contains("не получены turn")
+            || low.contains("no turn servers")
+            || low.contains("server:you_joined")
+            || low.contains("dion lookup")
+            || low.contains("sasl")
+            || low.contains("invalid-mechanism")
+            || low.contains("not-authorized")
+            || low.contains("bosh")
+            || low.contains("xmpp")
+    }
+
+    fn pick_replacement_room(core: &PathBuf, cfg: &TunnelConfig) -> Option<String> {
+        let low = cfg.room_url.to_lowercase();
+        if cfg.wrtc_mode == "turn_direct" || low.contains("dion.vc") {
+            let mut cmd = Command::new(core);
+            cmd.args(["-mode", "discover-dion", "-profile", "direct", "-insecure-tls"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            #[cfg(windows)]
+            cmd.creation_flags(CREATE_NO_WINDOW);
+            if let Ok(mut ch) = cmd.spawn() {
+                let mut picked = None;
+                if let Some(stdout) = ch.stdout.take() {
+                    let reader = BufReader::new(stdout);
+                    for line in reader.lines().map_while(Result::ok) {
+                        if let Some(rest) = line.trim().strip_prefix("FOUND|dion.vc|") {
+                            if let Some(u) = rest.split('|').next() {
+                                let s = u.trim().to_string();
+                                if s.starts_with("http") {
+                                    picked = Some(s);
+                                    let _ = ch.kill();
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                let _ = ch.wait();
+                return picked;
+            }
+            None
+        } else if cfg.wrtc_mode == "turn_postgres" || low.contains("postgrespro.ru") {
+            let ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(123456);
+            let code = (ms % 900000) + 100000;
+            Some(format!("wrtc://jitsi.postgrespro.ru/room{code}"))
+        } else {
+            let ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0xabcdef123456);
+            Some(format!("wrtc://n4h2vol5.ktalk.ru/{:012x}", ms & 0xffffffffffff))
+        }
+    }
+
     pub fn start(&self, cfg: &TunnelConfig) {
+        self.start_inner(cfg, false);
+    }
+
+    pub fn start_healed(&self, cfg: &TunnelConfig) {
+        self.start_inner(cfg, true);
+    }
+
+    fn start_inner(&self, cfg: &TunnelConfig, already_healed: bool) {
         self.stop();
         let Some(bin) = Self::find_core_binary() else {
             if let Ok(mut t) = self.telemetry.lock() {
@@ -157,7 +264,15 @@ impl CoreRunner {
             cmd.args(["-room", cfg.room_url.trim()]);
         }
         if !cfg.server_udp.trim().is_empty() {
-            cmd.args(["-server-udp", cfg.server_udp.trim()]);
+            let mut srv_addr = cfg.server_udp.trim().to_string();
+            if cfg.wrtc_mode.trim() == "turn_postgres" {
+                if !srv_addr.contains(':') {
+                    srv_addr.push_str(":51823");
+                } else if srv_addr.ends_with(":51821") {
+                    srv_addr = srv_addr.trim_end_matches(":51821").to_string() + ":51823";
+                }
+            }
+            cmd.args(["-server-udp", &srv_addr]);
         }
         if cfg.insecure_tls {
             cmd.arg("-insecure-tls");
@@ -216,13 +331,41 @@ impl CoreRunner {
         let tel_out = Arc::clone(&self.telemetry);
         let child_ref = Arc::clone(&self.child);
         let sp_ref = Arc::clone(&self.sys_proxy_active);
+        let bin_heal = bin.clone();
+        let cfg_heal = cfg.clone();
         if let Some(out) = stdout {
             thread::spawn(move || {
                 let reader = BufReader::new(out);
                 let mut prev_tx = 0u64;
                 let mut prev_rx = 0u64;
+                let mut healing_triggered = false;
                 for line in reader.lines().map_while(Result::ok) {
                     if let Some(rest) = line.strip_prefix("STATE|") {
+                        if let Some(err) = rest.strip_prefix("error|") {
+                            if !already_healed && Self::is_broken_room_error(err) {
+                                healing_triggered = true;
+                                Self::push_log(&tel_out, "[AUTO-HEAL] Ссылка не валидна — заменяю на рабочий звонок...".into());
+                                if let Ok(mut t) = tel_out.lock() {
+                                    t.status = ConnStatus::Connecting;
+                                }
+                                if let Ok(mut c) = child_ref.lock() {
+                                    if let Some(mut ch) = c.take() {
+                                        let _ = ch.kill();
+                                        let _ = ch.wait();
+                                    }
+                                }
+                                if let Some(new_room) = Self::pick_replacement_room(&bin_heal, &cfg_heal) {
+                                    Self::push_log(&tel_out, format!("[AUTO-HEAL] Ссылка не валидна, заменена на: {new_room}"));
+                                    if let Ok(mut t) = tel_out.lock() {
+                                        t.healed_room_url = Some(new_room);
+                                        t.auto_heal_reconnect = true;
+                                    }
+                                } else if let Ok(mut t) = tel_out.lock() {
+                                    t.status = ConnStatus::Error(Self::humanize_error(err));
+                                }
+                                break;
+                            }
+                        }
                         if let Ok(mut t) = tel_out.lock() {
                             if rest == "connecting" {
                                 t.status = ConnStatus::Connecting;
@@ -231,7 +374,7 @@ impl CoreRunner {
                             } else if rest == "stopped" {
                                 t.status = ConnStatus::Disconnected;
                             } else if let Some(err) = rest.strip_prefix("error|") {
-                                t.status = ConnStatus::Error(err.to_string());
+                                t.status = ConnStatus::Error(Self::humanize_error(err));
                             }
                         }
                     } else if let Some(rest) = line.strip_prefix("RAWCONF|") {
@@ -285,7 +428,7 @@ impl CoreRunner {
                     }
                 }
                 if let Ok(mut t) = tel_out.lock() {
-                    if !matches!(t.status, ConnStatus::Error(_)) {
+                    if !healing_triggered && !matches!(t.status, ConnStatus::Error(_)) {
                         t.status = ConnStatus::Disconnected;
                     }
                     t.tx_bps = 0;
@@ -433,6 +576,85 @@ impl CoreRunner {
             }
             if let Ok(mut t) = tel.lock() {
                 t.deploy_running = false;
+            }
+        });
+    }
+
+    pub fn discover_dion_rooms(&self, max_count: usize) {
+        let Some(core) = Self::find_core_binary() else {
+            if let Ok(mut t) = self.telemetry.lock() {
+                t.dion_gen_status = "Ошибка: не найден wrtctun-core.exe".into();
+            }
+            return;
+        };
+        if let Ok(mut t) = self.telemetry.lock() {
+            if t.dion_gen_running {
+                return;
+            }
+            t.dion_gen_running = true;
+            t.dion_gen_ready = false;
+            t.dion_gen_rooms.clear();
+            t.dion_gen_status = "Подбор и проверка DION...".into();
+        }
+        let tel = Arc::clone(&self.telemetry);
+        thread::spawn(move || {
+            let mut cmd = Command::new(&core);
+            cmd.args(["-mode", "discover-dion", "-profile", "direct", "-insecure-tls"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            #[cfg(windows)]
+            cmd.creation_flags(CREATE_NO_WINDOW);
+
+            let mut rooms: Vec<String> = Vec::new();
+            match cmd.spawn() {
+                Ok(mut ch) => {
+                    if let Some(stdout) = ch.stdout.take() {
+                        let reader = BufReader::new(stdout);
+                        for line in reader.lines().map_while(Result::ok) {
+                            let line = line.trim();
+                            if let Some(rest) = line.strip_prefix("FOUND|dion.vc|") {
+                                if let Some(url) = rest.split('|').next() {
+                                    let u = url.trim().to_string();
+                                    if !u.is_empty() && !rooms.contains(&u) {
+                                        rooms.push(u);
+                                        if let Ok(mut t) = tel.lock() {
+                                            t.dion_gen_status = format!("Найдено {}/{max_count} раб. DION...", rooms.len());
+                                        }
+                                        if rooms.len() >= max_count {
+                                            let _ = ch.kill();
+                                            break;
+                                        }
+                                    }
+                                }
+                            } else if let Some(rest) = line.strip_prefix("PROGRESS|") {
+                                let parts: Vec<&str> = rest.split('|').collect();
+                                if parts.len() == 2 {
+                                    if let Ok(mut t) = tel.lock() {
+                                        t.dion_gen_status = format!("Проверка DION ({}/{})...", parts[0], parts[1]);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let _ = ch.wait();
+                }
+                Err(e) => {
+                    if let Ok(mut t) = tel.lock() {
+                        t.dion_gen_status = format!("Ошибка запуска: {e}");
+                        t.dion_gen_running = false;
+                    }
+                    return;
+                }
+            }
+            if let Ok(mut t) = tel.lock() {
+                t.dion_gen_running = false;
+                if rooms.is_empty() {
+                    t.dion_gen_status = "Не удалось найти рабочие комнаты DION".into();
+                } else {
+                    t.dion_gen_status = format!("Готово: {} раб. комнат DION", rooms.len());
+                    t.dion_gen_rooms = rooms;
+                    t.dion_gen_ready = true;
+                }
             }
         });
     }

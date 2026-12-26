@@ -777,6 +777,7 @@ fun ProfileTab(
                     )
 
                     val editHasDion = curEdit.config.roomUrl.contains("dion.vc", ignoreCase = true)
+                    val editHasPostgres = curEdit.config.roomUrl.contains("postgrespro.ru", ignoreCase = true)
                     val editHasKtalk = curEdit.config.roomUrl.contains("ktalk.ru", ignoreCase = true)
                     val editKtalkModes = listOf(
                         "media_video" to "Видео",
@@ -792,9 +793,13 @@ fun ProfileTab(
                         "auto" to "Авто",
                     )
                     val editModes = when {
-                        editHasDion && !editHasKtalk -> listOf("turn_direct" to "TURN режим")
-                        editHasKtalk && !editHasDion -> editKtalkModes
-                        else -> listOf("turn_direct" to "TURN режим") + editKtalkModes
+                        editHasDion && !editHasKtalk && !editHasPostgres -> listOf("turn_direct" to "TURN (DION)")
+                        editHasPostgres && !editHasKtalk && !editHasDion -> listOf("turn_postgres" to "Jitsi (МСК)")
+                        editHasKtalk && !editHasDion && !editHasPostgres -> editKtalkModes
+                        else -> listOf(
+                            "turn_direct" to "TURN (DION)",
+                            "turn_postgres" to "Jitsi (МСК)",
+                        ) + editKtalkModes
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         editModes.forEach { (m, lbl) ->
@@ -809,7 +814,7 @@ fun ProfileTab(
                                             context = context,
                                             cfg = curEdit.config.copy(wrtcMode = "turn_direct", insecureTls = true),
                                             providerFilter = "dion",
-                                            targetCount = 3,
+                                            targetCount = 1,
                                         ) { ok, packOrMsg ->
                                             generatingDionRoom = false
                                             val rooms = packOrMsg.lineSequence().map { it.trim() }.filter { it.startsWith("http") }.distinct().toList()
@@ -818,7 +823,11 @@ fun ProfileTab(
                                                 editingEntry = editingEntry?.let { it.copy(config = it.config.copy(roomUrl = merged, wrtcMode = "turn_direct")) }
                                             }
                                         }
-                                    } else if (m != "turn_direct" && (curUrl.isBlank() || curUrl.contains("dion.vc", ignoreCase = true))) {
+                                    } else if (m == "turn_postgres" && !curUrl.contains("postgrespro.ru", ignoreCase = true)) {
+                                        val rnd = (100000..999999).random()
+                                        val pgUrl = "wrtc://jitsi.postgrespro.ru/room$rnd"
+                                        editingEntry = curEdit.copy(config = curEdit.config.copy(roomUrl = pgUrl, wrtcMode = "turn_postgres"))
+                                    } else if (m != "turn_direct" && m != "turn_postgres" && (curUrl.isBlank() || curUrl.contains("dion.vc", ignoreCase = true) || curUrl.contains("postgrespro.ru", ignoreCase = true))) {
                                         TunnelManager.generateKtalkRoom(context, curEdit.config.copy(roomUrl = "wrtc://n4h2vol5.ktalk.ru/")) { newRoom ->
                                             editingEntry = editingEntry?.let { it.copy(config = it.config.copy(roomUrl = newRoom, wrtcMode = m)) }
                                         }
@@ -879,55 +888,78 @@ fun ProfileTab(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                TunnelManager.generateKtalkRoom(context, curEdit.config.copy(roomUrl = "wrtc://n4h2vol5.ktalk.ru/")) { newRoom ->
-                                    val autoMode = TunnelManager.resolveModeForRoom(newRoom, curEdit.config.wrtcMode)
-                                    editingEntry = curEdit.copy(config = curEdit.config.copy(roomUrl = newRoom, wrtcMode = autoMode))
-                                    showAppNotice("Случайная комната Kontur.Talk создана")
-                                }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text("+ Kontur.Talk", fontSize = 11.sp)
-                        }
-                        OutlinedButton(
-                            enabled = !generatingDionRoom,
-                            onClick = {
-                                generatingDionRoom = true
-                                TunnelManager.autoGenerateWorkingRooms(
-                                    context = context,
-                                    cfg = curEdit.config.copy(wrtcMode = "turn_direct"),
-                                    providerFilter = "dion",
-                                    targetCount = 3,
-                                ) { ok, packOrMsg ->
-                                    generatingDionRoom = false
-                                    val rooms = packOrMsg.lineSequence().map { it.trim() }.filter { it.startsWith("http") }.distinct().toList()
-                                    if (ok && rooms.isNotEmpty()) {
-                                        val cur = curEdit.config.roomUrl.trim()
-                                        val existingLines = if (cur.contains("ktalk.ru") || cur.isEmpty()) emptyList() else cur.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                                        val merged = (existingLines + rooms).distinct().joinToString("\n")
-                                        val autoMode = TunnelManager.resolveModeForRoom(merged, curEdit.config.wrtcMode)
-                                        editingEntry = curEdit.copy(config = curEdit.config.copy(roomUrl = merged, wrtcMode = autoMode))
-                                        showAppNotice("Добавлено рабочих DION: ${rooms.size} шт.")
-                                    } else {
-                                        showAppNotice(packOrMsg.ifBlank { "Не удалось найти рабочие комнаты DION" }, long = true)
+                    val showDionGen = editHasDion || curEdit.config.wrtcMode == "turn_direct"
+                    val showJitsiGen = editHasPostgres || curEdit.config.wrtcMode == "turn_postgres"
+                    val showKtalkGen = editHasKtalk || (!showDionGen && !showJitsiGen)
+                    val showAllGen = !editHasDion && !editHasPostgres && !editHasKtalk && curEdit.config.roomUrl.isBlank()
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (showAllGen || showKtalkGen) {
+                            OutlinedButton(
+                                onClick = {
+                                    TunnelManager.generateKtalkRoom(context, curEdit.config.copy(roomUrl = "wrtc://n4h2vol5.ktalk.ru/")) { newRoom ->
+                                        val autoMode = TunnelManager.resolveModeForRoom(newRoom, curEdit.config.wrtcMode)
+                                        editingEntry = curEdit.copy(config = curEdit.config.copy(roomUrl = newRoom, wrtcMode = autoMode))
+                                        showAppNotice("Случайная комната Kontur.Talk создана")
                                     }
-                                }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(if (generatingDionRoom) "Поиск DION…" else "+ DION", fontSize = 11.sp)
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text("+ Kontur.Talk", fontSize = 11.sp)
+                            }
+                        }
+                        if (showAllGen || showJitsiGen) {
+                            OutlinedButton(
+                                onClick = {
+                                    val rnd = (100000..999999).random()
+                                    val pgUrl = "wrtc://jitsi.postgrespro.ru/room$rnd"
+                                    editingEntry = curEdit.copy(config = curEdit.config.copy(roomUrl = pgUrl, wrtcMode = "turn_postgres"))
+                                    showAppNotice("Ссылка Jitsi (МСК) создана")
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text("+ Jitsi", fontSize = 11.sp)
+                            }
+                        }
+                        if (showAllGen || showDionGen) {
+                            OutlinedButton(
+                                enabled = !generatingDionRoom,
+                                onClick = {
+                                    generatingDionRoom = true
+                                    TunnelManager.autoGenerateWorkingRooms(
+                                        context = context,
+                                        cfg = curEdit.config.copy(wrtcMode = "turn_direct"),
+                                        providerFilter = "dion",
+                                        targetCount = 1,
+                                    ) { ok, packOrMsg ->
+                                        generatingDionRoom = false
+                                        val rooms = packOrMsg.lineSequence().map { it.trim() }.filter { it.startsWith("http") }.distinct().toList()
+                                        if (ok && rooms.isNotEmpty()) {
+                                            val cur = curEdit.config.roomUrl.trim()
+                                            val existingLines = if (cur.contains("ktalk.ru") || cur.contains("postgrespro.ru") || cur.isEmpty()) emptyList() else cur.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                                            val merged = (existingLines + rooms).distinct().joinToString("\n")
+                                            val autoMode = TunnelManager.resolveModeForRoom(merged, curEdit.config.wrtcMode)
+                                            editingEntry = curEdit.copy(config = curEdit.config.copy(roomUrl = merged, wrtcMode = autoMode))
+                                            showAppNotice("Добавлено рабочих DION: ${rooms.size} шт.")
+                                        } else {
+                                            showAppNotice(packOrMsg.ifBlank { "Не удалось найти рабочие комнаты DION" }, long = true)
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(if (generatingDionRoom) "Поиск DION…" else "+ DION", fontSize = 11.sp)
+                            }
                         }
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
                     Text("Параметры режима", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
 
-                    if (curEdit.config.wrtcMode == "turn_direct") {
+                    if (curEdit.config.wrtcMode == "turn_direct" || curEdit.config.wrtcMode == "turn_postgres") {
                         Text("Транспорт TURN (DION):", color = TextMuted, fontSize = 12.sp)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("auto" to "Auto", "udp" to "UDP", "tcp" to "TCP/TLS", "both" to "UDP+TCP").forEach { (tp, tLabel) ->

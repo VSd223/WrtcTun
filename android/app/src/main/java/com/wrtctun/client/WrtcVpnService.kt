@@ -4,7 +4,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.IpPrefix
 import android.net.Network
@@ -33,19 +36,23 @@ class WrtcVpnService : VpnService() {
     @Volatile
     private var lastNetHandle: Long = -1L
 
+    @Volatile
+    private var dozeReceiver: BroadcastReceiver? = null
+
     override fun onCreate() {
         super.onCreate()
         instance = this
         ensureChannel()
+        runCatching { startForeground(NOTIF_ID, buildNotification("Подключение...")) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        runCatching { startForeground(NOTIF_ID, buildNotification("Подключение к SFU...")) }
         if (intent?.action == ACTION_STOP) {
             TunnelManager.stop(this)
             stopVpn()
             return START_NOT_STICKY
         }
-        startForeground(NOTIF_ID, buildNotification("Подключение к SFU..."))
         return START_STICKY
     }
 
@@ -105,8 +112,9 @@ class WrtcVpnService : VpnService() {
         closeTun()
         val pfd = builder.establish() ?: error("VpnService.Builder.establish() returned null")
         tunFd = pfd
-        acquireWakeLock()
+        acquireWakeLock(15_000L)
         registerNetworkMonitor()
+        registerDozeMonitor()
         val exInfo = if (excludedCidrs.isNotEmpty()) " • Искл: ${excludedCidrs.size}" else ""
         updateNotification("Активен • VP8 SFU ($ip)$exInfo")
         return pfd
@@ -271,20 +279,52 @@ class WrtcVpnService : VpnService() {
 
     fun closeTun() {
         unregisterNetworkMonitor()
+        unregisterDozeMonitor()
         releaseWakeLock()
         runCatching { tunFd?.close() }
         tunFd = null
     }
 
-    private fun acquireWakeLock() {
+    private fun acquireWakeLock(timeoutMs: Long = 10_000L) {
         runCatching {
-            if (wakeLock?.isHeld == true) return
             val pm = getSystemService(PowerManager::class.java) ?: return
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WrtcTun:VpnWakeLock").apply {
-                setReferenceCounted(false)
-                acquire()
+            if (wakeLock == null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WrtcTun:VpnWakeLock").apply {
+                    setReferenceCounted(false)
+                }
             }
+            wakeLock?.acquire(timeoutMs)
         }
+    }
+
+    private fun registerDozeMonitor() {
+        unregisterDozeMonitor()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        runCatching {
+            val filter = IntentFilter(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+            val rx = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    val pm = getSystemService(PowerManager::class.java) ?: return
+                    if (!pm.isDeviceIdleMode) {
+                        acquireWakeLock(5_000L)
+                    }
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(rx, filter, RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(rx, filter)
+            }
+            dozeReceiver = rx
+        }
+    }
+
+    private fun unregisterDozeMonitor() {
+        runCatching {
+            val rx = dozeReceiver ?: return
+            unregisterReceiver(rx)
+        }
+        dozeReceiver = null
     }
 
     private fun releaseWakeLock() {
@@ -308,6 +348,7 @@ class WrtcVpnService : VpnService() {
                     val h = network.networkHandle
                     if (lastNetHandle != -1L && h != lastNetHandle) {
                         lastNetHandle = h
+                        acquireWakeLock(8_000L)
                         TunnelManager.notifyNetworkChanged()
                     } else if (lastNetHandle == -1L) {
                         lastNetHandle = h

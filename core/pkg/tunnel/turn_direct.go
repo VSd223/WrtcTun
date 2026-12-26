@@ -228,8 +228,8 @@ func NewDirectUDPServer(listenAddr, password string, mtu int, onPacket func([]by
 	if err != nil {
 		return nil, err
 	}
-	_ = conn.SetReadBuffer(4 * 1024 * 1024)
-	_ = conn.SetWriteBuffer(4 * 1024 * 1024)
+	_ = conn.SetReadBuffer(8 * 1024 * 1024)
+	_ = conn.SetWriteBuffer(8 * 1024 * 1024)
 	cipher, err := proto.NewASTPCipher(password)
 	if err != nil {
 		conn.Close()
@@ -586,6 +586,21 @@ func dionIceToXmpp(svrs []providers.DionIceServer) []xmpp.IceServer {
 	return out
 }
 
+func boshTurnToXmpp(svrs []providers.BoshTurnService) []xmpp.IceServer {
+	out := make([]xmpp.IceServer, 0, len(svrs))
+	for _, s := range svrs {
+		out = append(out, xmpp.IceServer{
+			Type:      s.Type,
+			Host:      s.Host,
+			Port:      s.Port,
+			Transport: s.Transport,
+			Username:  s.Username,
+			Password:  s.Password,
+		})
+	}
+	return out
+}
+
 func fetchTurnServers(ctx context.Context, roomURL string, cfg config.WrtcConfig) (udpTurns, tcpTurns []xmpp.IceServer, realm string, err error) {
 	target, err := config.ParseRoomURL(roomURL)
 	if err != nil {
@@ -610,6 +625,25 @@ func fetchTurnServers(ctx context.Context, roomURL string, cfg config.WrtcConfig
 		}
 		if len(udpTurns) == 0 && len(tcpTurns) == 0 {
 			return nil, nil, "", fmt.Errorf("no TURN servers returned by dion.vc")
+		}
+		return udpTurns, tcpTurns, target.Domain, nil
+	}
+	if strings.Contains(strings.ToLower(target.Domain), "postgrespro.ru") {
+		boshSvrs, bErr := providers.FetchBoshTurnServers(ctx, target.Domain, target.RoomName, cfg)
+		if bErr != nil {
+			return nil, nil, "", bErr
+		}
+		for _, s := range boshTurnToXmpp(boshSvrs) {
+			t := strings.ToLower(s.Type)
+			tr := strings.ToLower(s.Transport)
+			if t == "turns" || (t == "turn" && tr == "tcp") {
+				tcpTurns = append(tcpTurns, s)
+			} else if t == "turn" && (tr == "udp" || tr == "") {
+				udpTurns = append(udpTurns, s)
+			}
+		}
+		if len(udpTurns) == 0 && len(tcpTurns) == 0 {
+			return nil, nil, "", fmt.Errorf("no TURN servers returned by %s", target.Domain)
 		}
 		return udpTurns, tcpTurns, target.Domain, nil
 	}
@@ -974,8 +1008,8 @@ func allocateTurnRelay(s xmpp.IceServer, realm string, insecureTLS bool) (*turn.
 		if err != nil {
 			return nil, nil, err
 		}
-		_ = uc.SetReadBuffer(4 * 1024 * 1024)
-		_ = uc.SetWriteBuffer(4 * 1024 * 1024)
+		_ = uc.SetReadBuffer(8 * 1024 * 1024)
+		_ = uc.SetWriteBuffer(8 * 1024 * 1024)
 		_ = uc.SetDeadline(time.Now().Add(3 * time.Second))
 		udpConn = uc
 		pktConn = &connectedUDPConn{uc}
@@ -1118,7 +1152,7 @@ func RunTurnDirectClient(
 				credMu.Unlock()
 				g0Once.Do(func() { close(g0Done) })
 			} else if gErr != nil {
-				log.Printf("[TURN-DIRECT] %s cred fetch warn: %v", t.Domain, gErr)
+				log.Printf("[TURN-DIRECT] ЗВОНОК НЕ РАБОЧИЙ (%s): %v — замените звонок или сервис", gRoom, gErr)
 			}
 		}(g)
 	}
@@ -1146,7 +1180,7 @@ func RunTurnDirectClient(
 		credMu.Lock()
 		if len(credPool) == 0 {
 			credMu.Unlock()
-			return fmt.Errorf("failed to fetch TURN credentials from %s", roomURL)
+			return fmt.Errorf("звонок не рабочий (%s): не получены TURN-креды", roomURL)
 		}
 	}
 	udpTurns := credPool[0].udp
@@ -1530,7 +1564,7 @@ func RunTurnDirectClient(
 				}
 				// Stagger dials slightly so TURN servers don't drop SYNs under burst
 				select {
-				case <-time.After(time.Duration(wIdx%12) * 120 * time.Millisecond):
+				case <-time.After(time.Duration(wIdx%8) * 35 * time.Millisecond):
 				case <-ctx.Done():
 					return
 				}
@@ -1567,7 +1601,7 @@ func RunTurnDirectClient(
 						_, _ = wr.relay.WriteTo(kaWire, srvAddr)
 					}
 					if k == 0 {
-						time.Sleep(40 * time.Millisecond)
+						time.Sleep(20 * time.Millisecond)
 					}
 				}
 				mux.SetWorkerActive(wIdx, true)
@@ -1619,7 +1653,10 @@ func RunTurnDirectClient(
 					}
 				}(wr.relay)
 
-				// Keepalive sender
+				var lastTxNs atomic.Int64
+				lastTxNs.Store(time.Now().UnixNano())
+
+				// Keepalive sender (8s interval, skipped when real data was sent recently)
 				go func(relay net.PacketConn) {
 					defer relayWg.Done()
 					sendKA := func() {
@@ -1631,21 +1668,23 @@ func RunTurnDirectClient(
 						}
 					}
 					sendKA()
-					t := time.NewTicker(1800 * time.Millisecond)
+					t := time.NewTicker(8 * time.Second)
 					defer t.Stop()
 					for {
 						select {
 						case <-wCtx.Done():
 							return
 						case <-t.C:
-							sendKA()
+							if time.Now().UnixNano()-lastTxNs.Load() >= int64(5*time.Second) {
+								sendKA()
+							}
 						}
 					}
 				}(wr.relay)
 
 				// Uplink writer (micro-batched)
 				for wCtx.Err() == nil {
-					pkts, err := mux.ReadBatchForWorkerCtx(wCtx, wIdx, 1180, 4)
+					pkts, err := mux.ReadBatchForWorkerCtx(wCtx, wIdx, 1320, 8)
 					if err != nil {
 						wCancel()
 						break
@@ -1667,6 +1706,7 @@ func RunTurnDirectClient(
 						wCancel()
 						break
 					}
+					lastTxNs.Store(time.Now().UnixNano())
 					stats.TxBytes.Add(totalRawBytes)
 					stats.TxPackets.Add(uint64(len(pkts)))
 					stats.Workers[wIdx].TxBytes.Add(totalRawBytes)

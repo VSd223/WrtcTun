@@ -472,7 +472,9 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 					}
 				}
 				roomsMu.Unlock()
-			}, nil, nil)
+			}, nil, func(vCtx context.Context, info *providers.DionJoinInfo) bool {
+				return VerifyDionTurn(vCtx, info, cfg.InsecureTLS)
+			})
 		} else {
 			domains := []string{"n4h2vol5.ktalk.ru", "talk.ktalk.ru", "meet.ktalk.ru", "demo.ktalk.ru", "open.ktalk.ru"}
 			for i := 0; i < req.Count*2 && len(rooms) < req.Count; i++ {

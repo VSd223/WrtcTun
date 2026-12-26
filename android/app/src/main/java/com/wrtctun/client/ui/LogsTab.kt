@@ -379,11 +379,13 @@ fun LogsTab(logs: List<String>, onClear: () -> Unit) {
             ) {
                 items(filtered.size) { index ->
                     val line = filtered[index]
-                    val isErr = line.contains("error", true) || line.contains("ERR") || line.contains("ОШИБКА") || line.contains("✗")
-                    val isWarn = line.contains("WARN")
-                    val isOk = line.contains("echo OK") || line.contains("Authenticated") || line.contains("STATE|connected") || line.contains("✓")
-                    val isStep = line.contains("[STEP]") || line.contains("[PROTO]") || line.contains("STATE|")
+                    val isAutoHeal = line.contains("[AUTO-HEAL]") || line.contains("Ссылка не валидна", true)
+                    val isErr = !isAutoHeal && (line.contains("error", true) || line.contains("ERR") || line.contains("ОШИБКА") || line.contains("✗"))
+                    val isWarn = !isAutoHeal && line.contains("WARN")
+                    val isOk = !isAutoHeal && (line.contains("echo OK") || line.contains("Authenticated") || line.contains("STATE|connected") || line.contains("✓"))
+                    val isStep = !isAutoHeal && (line.contains("[STEP]") || line.contains("[PROTO]") || line.contains("STATE|"))
                     val lineColor = when {
+                        isAutoHeal -> Color(0xFF9CA3AF)
                         isErr -> WDTTColors.terminalRed
                         isWarn -> WDTTColors.warning
                         isOk -> WDTTColors.terminalGreen

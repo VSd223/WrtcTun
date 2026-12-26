@@ -23,12 +23,13 @@ func main() {
 
 	roomURL := flag.String("room", "", "WebRTC room URL (e.g. wrtc://example.ktalk.ru/my-room)")
 	password := flag.String("password", "", "Tunnel password / PSK")
-	srvMode := flag.String("mode", "all", "Server mode: all | turn_direct | tcp_direct | sfu")
+	srvMode := flag.String("mode", "all", "Server mode: all | turn_direct | turn_postgres | tcp_direct | sfu")
 	profile := flag.String("profile", "direct", "Network profile: direct | warp")
 	netMTU := flag.Int("mtu", 1400, "Base network MTU")
 	tunName := flag.String("tun", "wrtctun-srv", "Server TUN interface name (Linux)")
 	tunCIDR := flag.String("self-ip", "172.112.224.2/24", "Server TUN IP/CIDR")
 	udpListen := flag.String("udp-listen", ":51821", "Direct UDP listen addr for turn_direct mode")
+	jitsiListen := flag.String("jitsi-udp-listen", ":51823", "Direct UDP listen addr for turn_postgres (Jitsi) mode")
 	tcpListen := flag.String("tcp-listen", ":51822", "Direct TCP listen addr for tcp_direct mode")
 	webListen := flag.String("web-listen", ":8088", "Web dashboard & forwarding panel listen addr")
 	panelUser := flag.String("panel-user", "", "Web panel login username")
@@ -43,8 +44,8 @@ func main() {
 	if *password == "" {
 		log.Fatal("[SERVER] -password is required")
 	}
-	if mode != "turn_direct" && mode != "tcp_direct" && *roomURL == "" {
-		log.Fatal("[SERVER] -room is required unless -mode=turn_direct|tcp_direct")
+	if mode != "turn_direct" && mode != "turn_postgres" && mode != "tcp_direct" && *roomURL == "" {
+		log.Fatal("[SERVER] -room is required unless -mode=turn_direct|turn_postgres|tcp_direct")
 	}
 
 	cfg := config.DirectProfile()
@@ -101,6 +102,20 @@ func main() {
 		}
 	}
 
+	var jitsiUdpSrv *tunnel.DirectUDPServer
+	if (mode == "all" || mode == "turn_postgres") && *jitsiListen != "" {
+		jitsiUdpSrv, err = tunnel.NewDirectUDPServer(*jitsiListen, *password, *netMTU, func(pkt []byte) {
+			if tunDev != nil {
+				_ = tunDev.WritePacket(pkt)
+			}
+		})
+		if err != nil {
+			log.Printf("[SERVER] Warning: Jitsi UDP listen %s failed: %v", *jitsiListen, err)
+		} else {
+			log.Printf("[SERVER] Jitsi UDP listener active on %s (mode=%s)", *jitsiListen, mode)
+		}
+	}
+
 	var tcpSrv *tunnel.DirectTCPServer
 	if (mode == "all" || mode == "tcp_direct") && *tcpListen != "" {
 		tcpSrv, err = tunnel.NewDirectTCPServer(*tcpListen, *password, *netMTU, func(pkt []byte) {
@@ -134,6 +149,9 @@ func main() {
 				pkt := make([]byte, n)
 				copy(pkt, buf[:n])
 				if udpSrv != nil && udpSrv.SendToClient(pkt) {
+					continue
+				}
+				if jitsiUdpSrv != nil && jitsiUdpSrv.SendToClient(pkt) {
 					continue
 				}
 				if tcpSrv != nil && tcpSrv.SendToClient(pkt) {
@@ -174,6 +192,13 @@ func main() {
 		udpSrv.Run(ctx)
 		return
 	}
+	if mode == "turn_postgres" {
+		if jitsiUdpSrv == nil {
+			log.Fatal("[SERVER] turn_postgres mode requires Jitsi UDP listener")
+		}
+		jitsiUdpSrv.Run(ctx)
+		return
+	}
 	if mode == "tcp_direct" {
 		if tcpSrv == nil {
 			log.Fatal("[SERVER] tcp_direct mode requires direct TCP listener")
@@ -183,6 +208,9 @@ func main() {
 	}
 	if udpSrv != nil {
 		go udpSrv.Run(ctx)
+	}
+	if jitsiUdpSrv != nil {
+		go jitsiUdpSrv.Run(ctx)
 	}
 	if tcpSrv != nil {
 		go tcpSrv.Run(ctx)

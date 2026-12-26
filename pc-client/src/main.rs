@@ -357,7 +357,8 @@ impl WrtcTunPcApp {
     fn mode_label(m: &str) -> &'static str {
         match m {
             "turn_direct" => "TURN (DION)",
-            "media_video" => "Видео (SFU)",
+            "turn_postgres" => "TURN (Jitsi)",
+            "media_video" => "Видео (Kontur.Talk)",
             "ws" => "WS",
             "ws_turbo" => "WS Турбо",
             "split_ws" => "Split WS",
@@ -473,6 +474,21 @@ impl eframe::App for WrtcTunPcApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let auto_heal_room = {
+            let mut t = self.runner.telemetry.lock().unwrap();
+            if t.auto_heal_reconnect {
+                t.auto_heal_reconnect = false;
+                t.healed_room_url.take()
+            } else {
+                None
+            }
+        };
+        if let Some(new_room) = auto_heal_room {
+            self.state.active_config.room_url = new_room;
+            save_state(&self.state);
+            self.runner.start_healed(&self.state.active_config);
+        }
+
         let now = Instant::now();
         let dt = now.duration_since(self.last_frame).as_secs_f32().min(1.0_f32 / 30.0_f32);
         self.last_frame = now;
@@ -598,7 +614,7 @@ impl eframe::App for WrtcTunPcApp {
                     self.show_notice("Туннель отключён");
                 } else {
                     let cfg = &self.state.active_config;
-                    if cfg.password.trim().is_empty() || (cfg.wrtc_mode == "turn_direct" && cfg.server_udp.trim().is_empty()) {
+                    if cfg.password.trim().is_empty() || ((cfg.wrtc_mode == "turn_direct" || cfg.wrtc_mode == "turn_postgres") && cfg.server_udp.trim().is_empty()) {
                         self.show_notice("Укажите IP:Порт, пароль или импортируйте конфиг во вкладке Профили");
                     } else {
                         self.runner.start(cfg);
@@ -1370,7 +1386,7 @@ impl WrtcTunPcApp {
                             self.show_notice("Туннель отключён");
                         } else {
                             let cfg = &self.state.active_config;
-                            if cfg.password.trim().is_empty() || (cfg.wrtc_mode == "turn_direct" && cfg.server_udp.trim().is_empty()) {
+                            if cfg.password.trim().is_empty() || ((cfg.wrtc_mode == "turn_direct" || cfg.wrtc_mode == "turn_postgres") && cfg.server_udp.trim().is_empty()) {
                                 self.show_notice("Укажите IP:Порт, пароль или импортируйте конфиг во вкладке Профили");
                             } else {
                                 self.runner.start(cfg);
@@ -1424,15 +1440,36 @@ impl WrtcTunPcApp {
         // Protocol & Quick Parameters
         Self::card_frame(p).show(ui, |ui| {
             ui.label(RichText::new("ПРОТОКОЛ И ПАРАМЕТРЫ").size(11.0_f32).strong().color(p.accent_bright));
-            // Morph Select for Protocol (Photo 2)
-            let protos = [
+            // Morph Select for Protocol (auto-filtered by room URL)
+            let low_room = self.state.active_config.room_url.to_lowercase();
+            let has_dion = low_room.contains("dion.vc");
+            let has_jitsi = low_room.contains("postgrespro.ru");
+            let has_ktalk = low_room.contains("ktalk.ru");
+            if has_dion && !has_jitsi && !has_ktalk && self.state.active_config.wrtc_mode != "turn_direct" {
+                self.state.active_config.wrtc_mode = "turn_direct".into();
+                save_state(&self.state);
+            } else if has_jitsi && !has_dion && !has_ktalk && self.state.active_config.wrtc_mode != "turn_postgres" {
+                self.state.active_config.wrtc_mode = "turn_postgres".into();
+                save_state(&self.state);
+            }
+            let all_protos = [
                 ("turn_direct", "TURN (DION)", p.accent_bright),
-                ("media_video", "Видео (SFU)", p.ok),
+                ("turn_postgres", "TURN (Jitsi)", Color32::from_rgb(56, 189, 248)),
+                ("media_video", "Видео (Kontur.Talk)", p.ok),
                 ("ws", "WS", Color32::from_rgb(129, 140, 248)),
                 ("ws_turbo", "WS Турбо", AMBER),
                 ("split_ws", "Split WS", Color32::from_rgb(244, 114, 182)),
                 ("auto", "Авто (SFU + WS)", Color32::from_rgb(52, 211, 153)),
             ];
+            let protos: Vec<(&str, &str, Color32)> = if has_dion && !has_jitsi && !has_ktalk {
+                all_protos.iter().filter(|(k, _, _)| *k == "turn_direct").copied().collect()
+            } else if has_jitsi && !has_dion && !has_ktalk {
+                all_protos.iter().filter(|(k, _, _)| *k == "turn_postgres").copied().collect()
+            } else if has_ktalk && !has_dion && !has_jitsi {
+                all_protos.iter().filter(|(k, _, _)| *k != "turn_direct" && *k != "turn_postgres").copied().collect()
+            } else {
+                all_protos.to_vec()
+            };
             let cur_idx = protos.iter().position(|(k, _, _)| *k == self.state.active_config.wrtc_mode).unwrap_or(0);
             let (_, cur_lbl, cur_dot) = protos[cur_idx];
             let (trig_rect, trig_resp) = ui.allocate_exact_size(Vec2::new(260.0_f32, 36.0_f32), egui::Sense::click());
@@ -1569,9 +1606,71 @@ impl WrtcTunPcApp {
                 });
             });
 
+            // Apply discovered DION rooms if ready
+            let (dion_gen_running, dion_gen_status) = {
+                let mut t = self.runner.telemetry.lock().unwrap();
+                if t.dion_gen_ready {
+                    t.dion_gen_ready = false;
+                    if !t.dion_gen_rooms.is_empty() {
+                        self.state.active_config.room_url = t.dion_gen_rooms.join(",");
+                        self.state.active_config.wrtc_mode = "turn_direct".into();
+                        save_state(&self.state);
+                    }
+                }
+                (t.dion_gen_running, t.dion_gen_status.clone())
+            };
+
+            let low_cur = self.state.active_config.room_url.to_lowercase();
+            let is_dion_cfg = self.state.active_config.wrtc_mode == "turn_direct" || low_cur.contains("dion.vc");
+            let is_jitsi_cfg = self.state.active_config.wrtc_mode == "turn_postgres" || low_cur.contains("postgrespro.ru");
+            let show_dion_btn = is_dion_cfg || (!is_jitsi_cfg && low_cur.trim().is_empty());
+            let show_jitsi_btn = is_jitsi_cfg || (!is_dion_cfg && low_cur.trim().is_empty());
+
             ui.vertical(|ui| {
-                ui.label(RichText::new("Комнаты / Ссылки").size(11.0_f32).color(p.muted));
-                if ui.add(egui::TextEdit::singleline(&mut self.state.active_config.room_url).margin(Margin::symmetric(12.0_f32, 10.0_f32)).desired_width(ui.available_width() - 4.0_f32).hint_text("https://dion.vc/... или wrtc://...")).changed() {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Комнаты / Ссылки").size(11.0_f32).color(p.muted));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if show_dion_btn {
+                            let btn_label = if dion_gen_running { "⏳ Подбор..." } else { "🎲 DION" };
+                            if ui.add_enabled(
+                                !dion_gen_running,
+                                egui::Button::new(RichText::new(btn_label).size(11.0_f32).color(p.accent_bright))
+                                    .fill(p.inner)
+                                    .rounding(8.0),
+                            ).clicked() {
+                                self.runner.discover_dion_rooms(1);
+                            }
+                        }
+                        if show_jitsi_btn {
+                            if ui.add(
+                                egui::Button::new(RichText::new("🎲 Jitsi").size(11.0_f32).color(p.accent))
+                                    .fill(p.inner)
+                                    .rounding(8.0),
+                            ).clicked() {
+                                let ms = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|d| d.as_millis())
+                                    .unwrap_or(123456);
+                                let code = (ms % 900000) + 100000;
+                                self.state.active_config.room_url = format!("wrtc://jitsi.postgrespro.ru/room{code}");
+                                self.state.active_config.wrtc_mode = "turn_postgres".into();
+                                save_state(&self.state);
+                            }
+                        }
+                        if !dion_gen_status.is_empty() && show_dion_btn {
+                            ui.label(RichText::new(&dion_gen_status).size(10.5_f32).color(p.muted));
+                        }
+                    });
+                });
+                if ui.add(egui::TextEdit::singleline(&mut self.state.active_config.room_url).margin(Margin::symmetric(12.0_f32, 10.0_f32)).desired_width(ui.available_width() - 4.0_f32).hint_text("https://dion.vc/... или wrtc://jitsi.postgrespro.ru/...")).changed() {
+                    let low_r = self.state.active_config.room_url.to_lowercase();
+                    if low_r.contains("postgrespro.ru") {
+                        self.state.active_config.wrtc_mode = "turn_postgres".into();
+                    } else if low_r.contains("dion.vc") {
+                        self.state.active_config.wrtc_mode = "turn_direct".into();
+                    } else if low_r.contains("ktalk.ru") && (self.state.active_config.wrtc_mode == "turn_direct" || self.state.active_config.wrtc_mode == "turn_postgres") {
+                        self.state.active_config.wrtc_mode = "media_video".into();
+                    }
                     save_state(&self.state);
                 }
             });
@@ -2040,6 +2139,7 @@ impl WrtcTunPcApp {
                                         ui.label(RichText::new("Протокол:").size(12.0_f32).color(p.muted));
                                         for (code, label) in [
                                             ("turn_direct", "TURN (DION)"),
+                                            ("turn_postgres", "TURN-Москва"),
                                             ("media_video", "Видео (SFU)"),
                                             ("ws", "WS"),
                                             ("ws_turbo", "WS Турбо"),
@@ -2549,7 +2649,9 @@ impl WrtcTunPcApp {
                         } else {
                             for (idx, l) in filtered {
                                 let upper = l.to_uppercase();
-                                let col = if upper.contains("ERR") || upper.contains("ОШИБКА") {
+                                let col = if l.contains("[AUTO-HEAL]") || l.contains("Ссылка не валидна") {
+                                    p.muted
+                                } else if upper.contains("ERR") || upper.contains("ОШИБКА") {
                                     ROSE
                                 } else if upper.contains("WARN") {
                                     AMBER

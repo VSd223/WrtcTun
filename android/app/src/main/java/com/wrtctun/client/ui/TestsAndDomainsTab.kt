@@ -229,6 +229,7 @@ fun TestsAndDomainsTab(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
                         "dion" to "Только DION (TURN)",
+                        "postgres" to "Jitsi (МСК TURN)",
                         "dion_tpl" to "Формат dion.vc/xxx-yyy-zzz",
                         "ktalk" to "Kontur.Talk (.ktalk.ru)",
                         "all" to "Все (Ktalk + DION)",
@@ -258,36 +259,51 @@ fun TestsAndDomainsTab(
                         )
                     }
                 }
-                Button(
-                    onClick = {
-                        if (genProvider == "dion_tpl") {
-                            TunnelManager.generateAndVerifyDionTemplateRooms(context, cfg, genCount) { ok, res ->
-                                showAppNotice(res, long = !ok)
-                            }
-                        } else {
-                            TunnelManager.autoGenerateWorkingRooms(context, cfg, genProvider, genCount) { ok, res ->
-                                if (ok) {
-                                    showAppNotice("Найдено и проверено! Выберите действие ниже.")
-                                } else {
-                                    showAppNotice(res, long = true)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(
+                        onClick = {
+                            if (genProvider == "dion_tpl") {
+                                TunnelManager.generateAndVerifyDionTemplateRooms(context, cfg, genCount) { ok, res ->
+                                    showAppNotice(res, long = !ok)
+                                }
+                            } else {
+                                TunnelManager.autoGenerateWorkingRooms(context, cfg, genProvider, genCount) { ok, res ->
+                                    if (ok) {
+                                        showAppNotice("Найдено и проверено! Выберите действие ниже.")
+                                    } else {
+                                        showAppNotice(res, long = true)
+                                    }
                                 }
                             }
+                        },
+                        enabled = !uiState.autoGenRunning,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = BgDark),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        val gText = if (uiState.autoGenRunning) {
+                            "Генерация и проверка..."
+                        } else when (genProvider) {
+                            "dion_tpl" -> "Сгенерировать и проверить xxx-yyy-zzz ($genCount шт.)"
+                            "dion" -> "Подобрать и проверить DION ($genCount шт.)"
+                            "ktalk" -> "Создать и проверить .ktalk.ru ($genCount шт.)"
+                            else -> "Подобрать и проверить ($genCount шт.)"
                         }
-                    },
-                    enabled = !uiState.autoGenRunning,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = BgDark),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    val gText = if (uiState.autoGenRunning) {
-                        "Генерация и проверка TURN..."
-                    } else when (genProvider) {
-                        "dion_tpl" -> "Сгенерировать и проверить xxx-yyy-zzz ($genCount шт.)"
-                        "dion" -> "Подобрать и проверить DION ($genCount шт.)"
-                        "ktalk" -> "Создать и проверить .ktalk.ru ($genCount шт.)"
-                        else -> "Подобрать и проверить ($genCount шт.)"
+                        Text(gText, fontWeight = FontWeight.Bold)
                     }
-                    Text(gText, fontWeight = FontWeight.Bold)
+                    if (uiState.autoGenRunning) {
+                        Button(
+                            onClick = { TunnelManager.stopAutoGen() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Color.White),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text("Остановить", fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
                 if (uiState.checkResult.isNotEmpty() && (uiState.autoGenRunning || uiState.genLogs.isNotEmpty())) {
                     Text(uiState.checkResult, color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Medium)

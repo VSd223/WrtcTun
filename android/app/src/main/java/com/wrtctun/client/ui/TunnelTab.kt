@@ -287,11 +287,13 @@ fun TunnelTab(
                                 .background(accent),
                         )
                     }
-                    Column {
+                    Column(modifier = Modifier.weight(1f, fill = false)) {
                         Text(
                             text = state.statusText,
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = when {
@@ -302,6 +304,8 @@ fun TunnelTab(
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = accent,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -582,7 +586,14 @@ fun TunnelTab(
             }
 
             val hasDion = cfg.roomUrl.contains("dion.vc", ignoreCase = true)
+            val hasPostgres = cfg.roomUrl.contains("postgrespro.ru", ignoreCase = true)
             val hasKtalk = cfg.roomUrl.contains("ktalk.ru", ignoreCase = true)
+            LaunchedEffect(cfg.roomUrl) {
+                val autoMode = TunnelManager.resolveModeForRoom(cfg.roomUrl, cfg.wrtcMode)
+                if (autoMode != cfg.wrtcMode) {
+                    onChangeCfg(cfg.copy(wrtcMode = autoMode))
+                }
+            }
             val ktalkModes = listOf(
                 "media_video" to "Видео",
                 "turbo_video" to "Видео Турбо",
@@ -597,9 +608,10 @@ fun TunnelTab(
                 "auto" to "Авто",
             )
             val modes = when {
-                hasDion && !hasKtalk -> listOf("turn_direct" to "TURN режим")
-                hasKtalk && !hasDion -> ktalkModes
-                else -> listOf("turn_direct" to "TURN режим") + ktalkModes
+                hasDion && !hasKtalk && !hasPostgres -> listOf("turn_direct" to "TURN (DION)")
+                hasPostgres && !hasKtalk && !hasDion -> listOf("turn_postgres" to "TURN (Jitsi)")
+                hasKtalk && !hasDion && !hasPostgres -> ktalkModes
+                else -> listOf("turn_direct" to "TURN (DION)", "turn_postgres" to "TURN (Jitsi)") + ktalkModes
             }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -610,7 +622,17 @@ fun TunnelTab(
                     FilterChip(
                         selected = selected,
                         onClick = {
-                            onChangeCfg(cfg.copy(wrtcMode = m))
+                            if (m == "turn_postgres") {
+                                val pgRoom = if (cfg.roomUrl.contains("postgrespro.ru", ignoreCase = true)) {
+                                    cfg.roomUrl
+                                } else {
+                                    "wrtc://jitsi.postgrespro.ru/wt${(1000..9999).random()}"
+                                }
+                                onChangeCfg(cfg.copy(wrtcMode = "turn_postgres", roomUrl = pgRoom))
+                                showAppNotice("Выбран TURN: Jitsi (Москва)")
+                            } else {
+                                onChangeCfg(cfg.copy(wrtcMode = m))
+                            }
                             if (m == "turn_direct" && !cfg.roomUrl.contains("dion.vc", ignoreCase = true)) {
                                 showAppNotice("Подбор 3 рабочих комнат DION…")
                                 TunnelManager.autoGenerateWorkingRooms(
@@ -625,7 +647,7 @@ fun TunnelTab(
                                         showAppNotice("Готово: ${rooms.size} комнат DION")
                                     }
                                 }
-                            } else if (m != "turn_direct" && (cfg.roomUrl.isBlank() || cfg.roomUrl.contains("dion.vc", ignoreCase = true))) {
+                            } else if (m != "turn_direct" && m != "turn_postgres" && (cfg.roomUrl.isBlank() || cfg.roomUrl.contains("dion.vc", ignoreCase = true) || cfg.roomUrl.contains("postgrespro.ru", ignoreCase = true))) {
                                 TunnelManager.generateKtalkRoom(context, cfg.copy(roomUrl = "wrtc://n4h2vol5.ktalk.ru/")) { newRoom ->
                                     onChangeCfg(cfg.copy(wrtcMode = m, roomUrl = newRoom))
                                 }
@@ -644,7 +666,7 @@ fun TunnelTab(
             }
 
             if (showQuickSetup) {
-                if (cfg.wrtcMode == "turn_direct") {
+                if (cfg.wrtcMode == "turn_direct" || cfg.wrtcMode == "turn_postgres") {
                     Text(
                         "Транспорт TURN:",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -670,7 +692,7 @@ fun TunnelTab(
                     }
                 }
 
-                val maxW = if (cfg.wrtcMode == "turn_direct") 36 else 16
+                val maxW = if (cfg.wrtcMode == "turn_direct" || cfg.wrtcMode == "turn_postgres") 36 else 16
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

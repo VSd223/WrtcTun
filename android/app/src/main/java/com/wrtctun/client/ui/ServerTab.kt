@@ -458,30 +458,23 @@ fun ServerTab(
             Text("Какие режимы поднять на сервере:", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
-                    "turn_direct" to "DION (Только TURN)",
+                    "turn_direct" to "DION (Только TURN :51821)",
+                    "turn_postgres" to "Jitsi (Только TURN :51823)",
                     "sfu" to "Kontur.Talk (SFU)",
-                    "pesochnitsa" to "Pesochnitsa (В разработке)",
                     "all" to "Все методы (SFU + TURN)",
                 ).forEach { (m, label) ->
-                    val isSelected = if (m == "pesochnitsa") {
-                        false
-                    } else if (m == "sfu") {
-                        srvCfg.serverMode == "sfu" && !srvCfg.roomUrl.contains("meet.pesochnitsa.net", ignoreCase = true)
+                    val isSelected = if (m == "sfu") {
+                        srvCfg.serverMode == "sfu"
                     } else {
                         srvCfg.serverMode == m
                     }
                     FilterChip(
                         selected = isSelected,
-                        enabled = m != "pesochnitsa",
                         onClick = {
-                            if (m == "pesochnitsa") {
-                                showAppNotice("Pesochnitsa в разработке и временно закрыт")
-                            } else {
-                                onChange(srvCfg.copy(serverMode = m))
-                                if ((m == "sfu" || m == "all") && (srvCfg.roomUrl.isBlank() || srvCfg.roomUrl.contains("example.ktalk.ru") || srvCfg.roomUrl.contains("meet.pesochnitsa.net") || srvCfg.roomUrl.contains("brx1aoj3inyn"))) {
-                                    TunnelManager.generateKtalkRoom(context, TunnelConfig(roomUrl = "wrtc://n4h2vol5.ktalk.ru/")) { newRoom ->
-                                        onChange(srvCfg.copy(serverMode = m, roomUrl = newRoom))
-                                    }
+                            onChange(srvCfg.copy(serverMode = m))
+                            if ((m == "sfu" || m == "all") && (srvCfg.roomUrl.isBlank() || srvCfg.roomUrl.contains("example.ktalk.ru") || srvCfg.roomUrl.contains("meet.pesochnitsa.net") || srvCfg.roomUrl.contains("brx1aoj3inyn"))) {
+                                TunnelManager.generateKtalkRoom(context, TunnelConfig(roomUrl = "wrtc://n4h2vol5.ktalk.ru/")) { newRoom ->
+                                    onChange(srvCfg.copy(serverMode = m, roomUrl = newRoom))
                                 }
                             }
                         },

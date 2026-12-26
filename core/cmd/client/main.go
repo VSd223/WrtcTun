@@ -168,7 +168,7 @@ func main() {
 			fmt.Printf("DEPLOY|error|%v\n", kErr)
 			os.Exit(1)
 		}
-		if *sshHost == "" || (*sshPass == "" && keyPEM == "") || *password == "" || *srvBin == "" || (*srvMode != "turn_direct" && *srvMode != "tcp_direct" && *roomURL == "") {
+		if *sshHost == "" || (*sshPass == "" && keyPEM == "") || *password == "" || *srvBin == "" || (*srvMode != "turn_direct" && *srvMode != "turn_postgres" && *srvMode != "tcp_direct" && *roomURL == "") {
 			fmt.Println("DEPLOY|error|Заполните IP, SSH пароль или ключ, пароль туннеля (и комнату для SFU)")
 			os.Exit(1)
 		}
@@ -217,7 +217,7 @@ func main() {
 		return
 	}
 
-	if *srvMode != "turn_direct" && *srvMode != "tcp_direct" && lowerMode != "deploy" && lowerMode != "discover-ktalk" && lowerMode != "discover-dion" && !strings.EqualFold(*wrtcMode, "tcp_direct") && strings.TrimSpace(*roomURL) == "" {
+	if *srvMode != "turn_direct" && *srvMode != "turn_postgres" && *srvMode != "tcp_direct" && lowerMode != "deploy" && lowerMode != "discover-ktalk" && lowerMode != "discover-dion" && lowerMode != "discover-postgres" && !strings.EqualFold(*wrtcMode, "tcp_direct") && !strings.EqualFold(*wrtcMode, "turn_postgres") && strings.TrimSpace(*roomURL) == "" {
 		log.Fatal("[CLIENT] -room is required")
 	}
 
@@ -335,6 +335,28 @@ func main() {
 				fmt.Printf("PROGRESS|%d|%d\n", checked, total)
 			},
 		)
+		fmt.Printf("DONE|%d\n", found)
+		return
+	}
+
+	if strings.EqualFold(*connMode, "discover-postgres") {
+		found := 0
+		for i := 1; i <= 5; i++ {
+			if ctx.Err() != nil {
+				break
+			}
+			fmt.Printf("PROGRESS|%d|5\n", i)
+			roomName := fmt.Sprintf("wt%d", 10000+time.Now().UnixNano()%89999+int64(i))
+			t0 := time.Now()
+			pCtx, pCancel := context.WithTimeout(ctx, 10*time.Second)
+			svrs, pErr := providers.FetchBoshTurnServers(pCtx, "jitsi.postgrespro.ru", roomName, cfg)
+			pCancel()
+			if pErr == nil && len(svrs) > 0 {
+				room := "wrtc://jitsi.postgrespro.ru/" + roomName
+				fmt.Printf("FOUND|jitsi.postgrespro.ru|%s|%d\n", room, time.Since(t0).Milliseconds())
+				found++
+			}
+		}
 		fmt.Printf("DONE|%d\n", found)
 		return
 	}
@@ -465,7 +487,7 @@ func main() {
 		numWorkers = 1
 	}
 	maxW := 2
-	if strings.EqualFold(*wrtcMode, "turn_direct") || strings.EqualFold(*wrtcMode, "tcp_direct") {
+	if strings.EqualFold(*wrtcMode, "turn_direct") || strings.EqualFold(*wrtcMode, "turn_postgres") || strings.EqualFold(*wrtcMode, "tcp_direct") {
 		maxW = 36
 	} else if mode == config.ModeTurnCross || mode == config.ModeTurnTLS || mode == config.ModeTurnP2P || mode == config.ModeWsTurbo {
 		maxW = 12
@@ -516,10 +538,14 @@ func main() {
 		return
 	}
 
-	if strings.EqualFold(*wrtcMode, "turn_direct") {
+	if strings.EqualFold(*wrtcMode, "turn_direct") || strings.EqualFold(*wrtcMode, "turn_postgres") {
 		if strings.TrimSpace(*serverUDP) == "" {
 			fmt.Println("STATE|error|-server-udp is required for turn_direct mode")
 			os.Exit(1)
+		}
+		effRoom := *roomURL
+		if strings.EqualFold(*wrtcMode, "turn_postgres") && !strings.Contains(strings.ToLower(effRoom), "postgrespro.ru") {
+			effRoom = "wrtc://jitsi.postgrespro.ru/wrtctun"
 		}
 		sigCh := make(chan os.Signal, 1)
 		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
@@ -547,7 +573,7 @@ func main() {
 		var tdStats tunnel.TurnDirectStats
 		startDirectStatsLoop(ctx, "TURN-DIRECT", &tdStats)
 		fmt.Println("STATE|connecting")
-		err := tunnel.RunTurnDirectClient(ctx, *roomURL, *password, *serverUDP, *deviceID, *turnProto, numWorkers, cfg, func(ip, dns string, mtu int) (tunnel.TunIO, error) {
+		err := tunnel.RunTurnDirectClient(ctx, effRoom, *password, *serverUDP, *deviceID, *turnProto, numWorkers, cfg, func(ip, dns string, mtu int) (tunnel.TunIO, error) {
 			fmt.Printf("RAWCONF|%s|%s|%d\n", ip, dns, mtu)
 			fmt.Println("STATE|connected")
 			return openClientTun(ctx, ip, dns, mtu)

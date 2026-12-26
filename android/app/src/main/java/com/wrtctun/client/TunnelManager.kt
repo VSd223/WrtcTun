@@ -7,6 +7,7 @@ import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -438,6 +440,9 @@ object TunnelManager {
 
     fun resolveModeForRoom(roomUrl: String, requestedMode: String): String {
         val base = if (requestedMode == "turn_vk") "turn_direct" else requestedMode
+        if (base == "turn_postgres" || roomUrl.contains("postgrespro.ru", ignoreCase = true)) {
+            return "turn_postgres"
+        }
         val hasDion = roomUrl.contains("dion.vc", ignoreCase = true)
         val hasKtalk = roomUrl.contains("ktalk.ru", ignoreCase = true)
         return when {
@@ -1055,6 +1060,22 @@ object TunnelManager {
         }
     }
 
+    private var autoGenJob: Job? = null
+    private val autoGenProcs = java.util.Collections.synchronizedList(mutableListOf<Process>())
+
+    fun stopAutoGen() {
+        autoGenJob?.cancel()
+        autoGenJob = null
+        synchronized(autoGenProcs) {
+            autoGenProcs.forEach { p ->
+                runCatching { p.destroyForcibly() }
+            }
+            autoGenProcs.clear()
+        }
+        _state.update { it.copy(autoGenRunning = false, checkResult = "Генерация остановлена") }
+        addLog("[AUTO-GEN] Остановлено пользователем")
+    }
+
     fun autoGenerateWorkingRooms(
         context: Context,
         cfg: TunnelConfig,
@@ -1063,10 +1084,12 @@ object TunnelManager {
         onReady: (ok: Boolean, packOrMsg: String) -> Unit,
     ) {
         val goal = targetCount.coerceIn(1, 12)
-        scope.launch {
+        autoGenJob?.cancel()
+        autoGenJob = scope.launch {
             val fLabel = when (providerFilter) {
                 "dion" -> "DION (dion.vc)"
                 "ktalk" -> "Kontur.Talk (.ktalk.ru)"
+                "postgres" -> "Jitsi (МСК)"
                 else -> "все сервисы"
             }
             _state.update { it.copy(autoGenRunning = true, genLogs = emptyList(), checkResult = "Авто-поиск ($fLabel, цель: $goal шт.)...") }
@@ -1087,37 +1110,47 @@ object TunnelManager {
                 if (cfg.insecureTls) cmd.add("-insecure-tls")
                 runCatching {
                     val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
-                    val reader = BufferedReader(InputStreamReader(p.inputStream))
-                    var line: String?
-                    while (reader.readLine().also { line = it } != null) {
-                        val l = line ?: continue
-                        if (l.startsWith("FOUND|")) {
-                            val f = l.split('|', limit = 4)
-                            val room = f.getOrElse(2) { "" }.trim()
-                            if (room.isNotEmpty() && found.add(room)) {
-                                addLog("[AUTO-GEN] + $room")
-                                _state.update {
-                                    it.copy(
-                                        checkResult = "$tagLabel: найдено ${found.size}/$goal рабочих...",
-                                        genLogs = (it.genLogs + "OK: $room").takeLast(100),
-                                    )
+                    autoGenProcs.add(p)
+                    try {
+                        val reader = BufferedReader(InputStreamReader(p.inputStream))
+                        var line: String?
+                        while (reader.readLine().also { line = it } != null) {
+                            if (!isActive) break
+                            val l = line ?: continue
+                            if (l.startsWith("FOUND|")) {
+                                val f = l.split('|', limit = 4)
+                                val room = f.getOrElse(2) { "" }.trim()
+                                if (room.isNotEmpty() && found.add(room)) {
+                                    addLog("[AUTO-GEN] + $room")
+                                    _state.update {
+                                        it.copy(
+                                            checkResult = "$tagLabel: найдено ${found.size}/$goal рабочих...",
+                                            genLogs = (it.genLogs + "OK: $room").takeLast(100),
+                                        )
+                                    }
+                                    if (found.size >= goal) {
+                                        runCatching { p.destroyForcibly() }
+                                        break
+                                    }
                                 }
-                                if (found.size >= goal) {
-                                    runCatching { p.destroy() }
-                                    break
-                                }
+                            } else if (l.startsWith("PROGRESS|")) {
+                                val f = l.split('|', limit = 3)
+                                val c = f.getOrElse(1) { "0" }
+                                val t = f.getOrElse(2) { "0" }
+                                _state.update { it.copy(checkResult = "$tagLabel ($c/$t) • найдено: ${found.size}...") }
+                            } else if (!l.startsWith("DONE|") && l.isNotBlank()) {
+                                addLog("[AUTO-GEN] $l")
                             }
-                        } else if (l.startsWith("PROGRESS|")) {
-                            val f = l.split('|', limit = 3)
-                            val c = f.getOrElse(1) { "0" }
-                            val t = f.getOrElse(2) { "0" }
-                            _state.update { it.copy(checkResult = "$tagLabel ($c/$t) • найдено: ${found.size}...") }
-                        } else if (!l.startsWith("DONE|") && l.isNotBlank()) {
-                            addLog("[AUTO-GEN] $l")
                         }
+                        if (!isActive) runCatching { p.destroyForcibly() }
+                        p.waitFor()
+                    } finally {
+                        autoGenProcs.remove(p)
                     }
-                    p.waitFor()
                 }
+            }
+            if (providerFilter == "postgres" || providerFilter == "all") {
+                runDiscover("discover-postgres", "Jitsi")
             }
             if (providerFilter == "ktalk" || providerFilter == "all") {
                 runDiscover("discover-ktalk", "Ktalk")
@@ -1201,7 +1234,8 @@ object TunnelManager {
         onReady: (ok: Boolean, msg: String) -> Unit,
     ) {
         val goal = targetCount.coerceIn(1, 12)
-        scope.launch {
+        autoGenJob?.cancel()
+        autoGenJob = scope.launch {
             _state.update { it.copy(autoGenRunning = true, genLogs = emptyList(), checkResult = "Генерация и проверка xxx-yyy-zzz...") }
             val bin = File(context.applicationInfo.nativeLibraryDir, "libclient.so")
             if (!bin.exists()) {
@@ -1240,9 +1274,14 @@ object TunnelManager {
                             if (cfg.insecureTls) cmd.add("-insecure-tls")
                             val ok = runCatching {
                                 val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
-                                val out = p.inputStream.bufferedReader().readText()
-                                p.waitFor()
-                                out.lines().any { it.startsWith("DOMCHECK|") && it.split('|').getOrElse(2) { "" } == "ok" }
+                                autoGenProcs.add(p)
+                                try {
+                                    val out = p.inputStream.bufferedReader().readText()
+                                    p.waitFor()
+                                    out.lines().any { it.startsWith("DOMCHECK|") && it.split('|').getOrElse(2) { "" } == "ok" }
+                                } finally {
+                                    autoGenProcs.remove(p)
+                                }
                             }.getOrDefault(false)
                             _state.update { st ->
                                 val entry = if (ok) "OK: $cand" else "FAIL (404/нет TURN): $cand"
@@ -1562,20 +1601,59 @@ object TunnelManager {
         }
     }
 
+    private var autoHealAttemptedInSession: Boolean = false
+    private var activeConnectConfig: TunnelConfig? = null
+
+    private fun isBrokenRoomError(raw: String): Boolean {
+        val low = raw.lowercase()
+        return low.contains("звонок не рабочий") ||
+            low.contains("не получены turn") ||
+            low.contains("no turn servers") ||
+            low.contains("server:you_joined") ||
+            low.contains("dion lookup") ||
+            low.contains("sasl") ||
+            low.contains("invalid-mechanism") ||
+            low.contains("not-authorized") ||
+            low.contains("bosh") ||
+            low.contains("xmpp")
+    }
+
+    private fun replaceBrokenRoomWithNew(context: Context, cfg: TunnelConfig, newRoom: String): TunnelConfig {
+        val updated = cfg.copy(roomUrl = newRoom, activeRoom = "")
+        saveConfig(context, updated)
+        val activeId = loadActiveProfileId(context)
+        if (!activeId.isNullOrBlank()) {
+            val profiles = loadSavedProfiles(context)
+            val nextProfiles = profiles.map { p ->
+                if (p.id == activeId) p.copy(config = p.config.copy(roomUrl = newRoom, activeRoom = "")) else p
+            }
+            saveSavedProfiles(context, nextProfiles)
+        }
+        return updated
+    }
+
     fun start(context: Context, cfg: TunnelConfig) {
-        if (_state.value.status == TunnelStatus.CONNECTING || _state.value.status == TunnelStatus.CONNECTED) {
+        startInternal(context, cfg, isAutoHealRetry = false)
+    }
+
+    private fun startInternal(context: Context, cfg: TunnelConfig, isAutoHealRetry: Boolean) {
+        if (!isAutoHealRetry && (_state.value.status == TunnelStatus.CONNECTING || _state.value.status == TunnelStatus.CONNECTED)) {
             return
         }
         if (_state.value.pingRunning) {
             addLog("[TUNNEL] Идёт пинг-проверка — дождитесь окончания или прервите пинг перед подключением")
             return
         }
-        val elapsedSinceStop = System.currentTimeMillis() - lastStopTimeMs
-        if (lastStopTimeMs > 0L && elapsedSinceStop < 5000L) {
-            val rem = ((5000L - elapsedSinceStop + 999L) / 1000L).toInt().coerceAtLeast(1)
-            _state.update { it.copy(reconnectCooldownSec = rem) }
-            return
+        if (!isAutoHealRetry) {
+            val elapsedSinceStop = System.currentTimeMillis() - lastStopTimeMs
+            if (lastStopTimeMs > 0L && elapsedSinceStop < 5000L) {
+                val rem = ((5000L - elapsedSinceStop + 999L) / 1000L).toInt().coerceAtLeast(1)
+                _state.update { it.copy(reconnectCooldownSec = rem) }
+                return
+            }
+            autoHealAttemptedInSession = false
         }
+        activeConnectConfig = cfg
         saveConfig(context, cfg)
         val bin = File(context.applicationInfo.nativeLibraryDir, "libclient.so")
         if (!bin.exists()) {
@@ -1629,7 +1707,7 @@ object TunnelManager {
                 "-wrtc-mode", effectiveWrtcMode,
                 "-profile", cfg.profile,
                 "-bwe", cfg.bweMode,
-                "-workers", (if (cfg.wrtcMode == "split_video" || cfg.wrtcMode == "split_ws") 2 else if (effectiveWrtcMode == "turn_direct" || effectiveWrtcMode == "tcp_direct") cfg.workers.coerceIn(1, 36) else cfg.workers.coerceIn(1, 12)).toString(),
+                "-workers", (if (cfg.wrtcMode == "split_video" || cfg.wrtcMode == "split_ws") 2 else if (effectiveWrtcMode == "turn_direct" || effectiveWrtcMode == "turn_postgres" || effectiveWrtcMode == "tcp_direct") cfg.workers.coerceIn(1, 36) else cfg.workers.coerceIn(1, 12)).toString(),
                 "-device-id", devId,
                 "-tun-fd-sock", TunFdBridge.goSockPath(sockName),
             )
@@ -1644,11 +1722,18 @@ object TunnelManager {
             if (cfg.adBlockEnabled) {
                 cmd.add("-adblock")
             }
-            if (effectiveWrtcMode == "turn_direct" || effectiveWrtcMode == "tcp_direct") {
-                val defaultPort = if (effectiveWrtcMode == "tcp_direct") "51822" else "51821"
+            if (effectiveWrtcMode == "turn_direct" || effectiveWrtcMode == "turn_postgres" || effectiveWrtcMode == "tcp_direct") {
+                val defaultPort = when (effectiveWrtcMode) {
+                    "tcp_direct" -> "51822"
+                    "turn_postgres" -> "51823"
+                    else -> "51821"
+                }
                 val srvHost = loadServerConfig(context).sshHost.trim()
-                val targetAddr = cfg.serverUdp.trim().ifBlank {
+                var targetAddr = cfg.serverUdp.trim().ifBlank {
                     if (srvHost.isNotBlank()) "$srvHost:$defaultPort" else ""
+                }
+                if (effectiveWrtcMode == "turn_postgres" && targetAddr.endsWith(":51821")) {
+                    targetAddr = targetAddr.removeSuffix(":51821") + ":51823"
                 }
                 if (targetAddr.isBlank()) {
                     addLog("[ERR] Укажите VPS адрес (например 203.0.113.10:$defaultPort) в Профиле или IP во вкладке Сервер")
@@ -1659,7 +1744,7 @@ object TunnelManager {
                 }
                 cmd.add(if (effectiveWrtcMode == "tcp_direct") "-server-tcp" else "-server-udp")
                 cmd.add(targetAddr)
-                if (effectiveWrtcMode == "turn_direct" && !cfg.useTurn) {
+                if ((effectiveWrtcMode == "turn_direct" || effectiveWrtcMode == "turn_postgres") && !cfg.useTurn) {
                     cmd.add("-turn-proto")
                     cmd.add(cfg.turnProto)
                 }
@@ -1794,7 +1879,7 @@ object TunnelManager {
             line.startsWith("WORKERS|") -> {
                 val cur = _state.value
                 val nowMs = System.currentTimeMillis()
-                if (cur.status == TunnelStatus.CONNECTED && nowMs - lastNotifUpdateMs >= 2000L) {
+                if (cur.status == TunnelStatus.CONNECTED && nowMs - lastNotifUpdateMs >= 3000L) {
                     lastNotifUpdateMs = nowMs
                     val totalBytes = cur.rxBytes + cur.txBytes
                     val wInfo = if (cur.totalWorkers > 0) " • Ворк: ${cur.activeWorkers}/${cur.totalWorkers}" else ""
@@ -1834,12 +1919,118 @@ object TunnelManager {
                 }
             }
             line.startsWith("STATE|error|") -> {
-                val msg = line.removePrefix("STATE|error|")
-                addLog("[ERR] $msg")
-                WrtcVpnService.updateStatus("Ошибка: $msg")
-                _state.update { it.copy(status = TunnelStatus.ERROR, statusText = msg, stepLabel = msg) }
+                val rawMsg = line.removePrefix("STATE|error|")
+                val curCfg = activeConnectConfig
+                if (sessionGen == myGen && !autoHealAttemptedInSession && curCfg != null && isBrokenRoomError(rawMsg)) {
+                    autoHealAttemptedInSession = true
+                    ++sessionGen // Detach old process finally block
+                    runCatching { process?.destroyForcibly() }
+                    process = null
+                    addLog("[AUTO-HEAL] Ссылка не валидна — заменяю на рабочий звонок...")
+                    _state.update {
+                        it.copy(
+                            status = TunnelStatus.CONNECTING,
+                            statusText = "Звонок не работает — ищем замену...",
+                            currentStep = 1,
+                            stepLabel = "Автозамена нерабочего звонка...",
+                        )
+                    }
+                    WrtcVpnService.updateStatus("Подбор рабочего звонка...")
+                    scope.launch {
+                        val effectiveMode = resolveModeForRoom(curCfg.roomUrl, curCfg.wrtcMode)
+                        val newRoom: String? = when {
+                            effectiveMode == "turn_direct" || curCfg.roomUrl.contains("dion.vc", ignoreCase = true) -> {
+                                val bin = File(context.applicationInfo.nativeLibraryDir, "libclient.so")
+                                var picked: String? = null
+                                if (bin.exists()) {
+                                    runCatching {
+                                        val p = ProcessBuilder(
+                                            listOf(bin.absolutePath, "-mode", "discover-dion", "-profile", curCfg.profile, "-insecure-tls")
+                                        ).redirectErrorStream(true).start()
+                                        val reader = BufferedReader(InputStreamReader(p.inputStream))
+                                        var l: String?
+                                        while (reader.readLine().also { l = it } != null) {
+                                            val s = l ?: continue
+                                            if (s.startsWith("FOUND|dion.vc|")) {
+                                                val u = s.split('|', limit = 4).getOrElse(2) { "" }.trim()
+                                                if (u.startsWith("http")) {
+                                                    picked = u
+                                                    runCatching { p.destroyForcibly() }
+                                                    break
+                                                }
+                                            }
+                                        }
+                                        p.waitFor()
+                                    }
+                                }
+                                picked
+                            }
+                            effectiveMode == "turn_postgres" || curCfg.roomUrl.contains("postgrespro.ru", ignoreCase = true) -> {
+                                "wrtc://jitsi.postgrespro.ru/room${(100000..999999).random()}"
+                            }
+                            else -> {
+                                val hex = (1..12).map { "0123456789abcdef".random() }.joinToString("")
+                                "wrtc://n4h2vol5.ktalk.ru/$hex"
+                            }
+                        }
+                        if (!newRoom.isNullOrBlank()) {
+                            addLog("[AUTO-HEAL] Ссылка не валидна, заменена на: $newRoom")
+                            val updated = replaceBrokenRoomWithNew(context, curCfg, newRoom)
+                            lastStopTimeMs = 0L
+                            startInternal(context, updated, isAutoHealRetry = true)
+                        } else {
+                            val friendly = humanizeError(rawMsg)
+                            addLog("[AUTO-HEAL] Замену найти не удалось: $rawMsg")
+                            WrtcVpnService.instance?.stopVpn()
+                            context.stopService(Intent(context, WrtcVpnService::class.java))
+                            _state.update {
+                                it.copy(
+                                    status = TunnelStatus.ERROR,
+                                    statusText = friendly,
+                                    stepLabel = "Не удалось подобрать рабочий звонок",
+                                )
+                            }
+                        }
+                    }
+                    return
+                }
+                val friendly = humanizeError(rawMsg)
+                addLog("[ERR] $friendly ($rawMsg)")
+                WrtcVpnService.updateStatus("Ошибка: $friendly")
+                val sub = if (friendly != rawMsg || rawMsg.length > 80) "Подробности во вкладке Логи" else "Проверьте настройки или ссылку"
+                _state.update { it.copy(status = TunnelStatus.ERROR, statusText = friendly, stepLabel = sub) }
             }
             else -> addLog(line)
+        }
+    }
+
+    fun humanizeError(raw: String): String {
+        val low = raw.lowercase()
+        return when {
+            low.contains("sasl") || low.contains("invalid-mechanism") || low.contains("not-authorized") ->
+                "Ошибка авторизации звонка (XMPP SASL)"
+            low.contains("звонок не рабочий") || low.contains("не получены turn") || low.contains("no turn servers") ->
+                "Звонок не рабочий — замените ссылку или сервис"
+            low.contains("decrypt") || low.contains("bad mac") || low.contains("wrong password") ||
+                low.contains("invalid password") || low.contains("неверный пароль") ->
+                "Пароль неверный или ключ не подходит"
+            low.contains("connection refused") || low.contains("no route to host") ||
+                low.contains("network is unreachable") || low.contains("dial udp") ->
+                "Хост недоступен — проверьте IP:порт сервера"
+            low.contains("auth timeout") ||
+                (low.contains("turn") && (low.contains("timeout") || low.contains("allocate") || low.contains("failed"))) ->
+                "TURN не работает в вашей сети (смените транспорт или метод)"
+            low.contains("bosh") || low.contains("xmpp") || low.contains("no such host") ||
+                low.contains("i/o timeout") || low.contains("tls:") || low.contains("context deadline") ||
+                low.contains("dion") || low.contains("ktalk") || low.contains("postgrespro") ->
+                "Сервер звонков в вашей сети не работает"
+            else -> {
+                val cleaned = raw
+                    .replace(Regex("<[^>]*>"), " ")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                if (cleaned.length > 80) cleaned.take(77).trimEnd() + "..." else cleaned.ifEmpty { "Ошибка подключения" }
+            }
         }
     }
 

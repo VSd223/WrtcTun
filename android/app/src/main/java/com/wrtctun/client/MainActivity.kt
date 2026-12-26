@@ -469,13 +469,15 @@ fun WrtcTunApp(importedCfgTrigger: Int = 0) {
                             val port = when {
                                 srvCfg.serverMode == "tcp_direct" -> "51822"
                                 srvCfg.serverMode == "turn_direct" -> "51821"
+                                srvCfg.serverMode == "turn_postgres" -> "51823"
                                 isPesochnitsa && ktalkRooms.isEmpty() -> "51823"
                                 else -> "51820"
                             }
                             val nextMode = when (srvCfg.serverMode) {
                                 "turn_direct" -> "turn_direct"
+                                "turn_postgres" -> "turn_postgres"
                                 "tcp_direct" -> "tcp_direct"
-                                else -> if (cfg.wrtcMode == "turn_direct" || cfg.wrtcMode == "tcp_direct") "media_video" else cfg.wrtcMode
+                                else -> if (cfg.wrtcMode == "turn_direct" || cfg.wrtcMode == "turn_postgres" || cfg.wrtcMode == "tcp_direct") "media_video" else cfg.wrtcMode
                             }
                             val newEntries = mutableListOf<SavedProfileEntry>()
                             val idsToReplace = mutableSetOf("srv_$hostKey")

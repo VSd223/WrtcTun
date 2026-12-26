@@ -791,8 +791,12 @@ func ProbePingGoogle(
 	var runErr error
 	mode := config.WrtcMode(wrtcMode)
 	switch mode {
-	case "turn_direct":
-		runErr = RunTurnDirectClient(pCtx, roomURL, password, serverUDP, deviceID+"-ping", "auto", 1, cfg, func(ip, dns string, mtu int) (TunIO, error) {
+	case "turn_direct", "turn_postgres":
+		effRoom := roomURL
+		if mode == "turn_postgres" && !strings.Contains(strings.ToLower(effRoom), "postgrespro.ru") {
+			effRoom = "wrtc://jitsi.postgrespro.ru/wrtctun"
+		}
+		runErr = RunTurnDirectClient(pCtx, effRoom, password, serverUDP, deviceID+"-ping", "auto", 1, cfg, func(ip, dns string, mtu int) (TunIO, error) {
 			return openMemTun(ip)
 		}, &TurnDirectStats{}, nil)
 	case "tcp_direct":
