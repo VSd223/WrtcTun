@@ -876,6 +876,11 @@ impl eframe::App for WrtcTunPcApp {
                     Frame::none()
                         .fill(p.sidebar)
                         .stroke(Stroke::new(1.0_f32, p.border))
+                        .rounding(if is_max {
+                            Rounding::ZERO
+                        } else {
+                            Rounding { nw: 0.0_f32, ne: 0.0_f32, sw: 16.0_f32, se: 0.0_f32 }
+                        })
                         .inner_margin(Margin::symmetric(12.0_f32, 16.0_f32)),
                 )
                 .show(ctx, |ui| {
@@ -955,7 +960,7 @@ impl eframe::App for WrtcTunPcApp {
                         ui.horizontal(|ui| {
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0_f32), egui::Sense::hover());
                             ui.painter().circle_filled(r.center(), 3.5_f32, dot_col);
-                            ui.label(RichText::new("v1.0.0 • Стабильно").size(11.0_f32).color(p.muted));
+                            ui.label(RichText::new(concat!("v", env!("CARGO_PKG_VERSION"), " • Стабильно")).size(11.0_f32).color(p.muted));
                         });
                     });
                 });
@@ -2564,7 +2569,7 @@ impl WrtcTunPcApp {
         ui.add_space(2.0_f32);
         Self::card_frame(p).show(ui, |ui| {
             ui.label(RichText::new("О ПРОЕКТЕ (ПК-ВЕРСИЯ)").size(12.0_f32).strong().color(p.accent_bright));
-            ui.label(RichText::new("WrtcTun PC v1.0.0").size(14.5_f32).strong().color(p.text));
+            ui.label(RichText::new(concat!("WrtcTun PC v", env!("CARGO_PKG_VERSION"))).size(14.5_f32).strong().color(p.text));
             ui.label(
                 RichText::new("Интерфейс на Rust (eframe/egui) + Go-ядро (wrtctun-core.exe)\nАвтор: VSd223 (WrtcTun Project) • Лицензия: GNU GPLv3")
                     .size(11.5_f32)
