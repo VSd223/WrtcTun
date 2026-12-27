@@ -1056,9 +1056,36 @@ func allocateTurnRelay(s xmpp.IceServer, realm string, insecureTLS bool) (*turn.
 			})
 			if err := tlsConn.Handshake(); err != nil {
 				_ = rawConn.Close()
-				return nil, nil, err
+				if insecureTLS {
+					return nil, nil, err
+				}
+				// Auto-fallback for TURN servers with expired/self-signed certs (e.g. jitsi.postgrespro.ru:5349, dion :443)
+				rawConn2, dErr := d.Dial("tcp4", hostPort)
+				if dErr != nil {
+					return nil, nil, err
+				}
+				_ = rawConn2.SetDeadline(time.Now().Add(5 * time.Second))
+				if tc2, ok := rawConn2.(*net.TCPConn); ok {
+					_ = tc2.SetNoDelay(true)
+					_ = tc2.SetKeepAlive(true)
+					_ = tc2.SetKeepAlivePeriod(15 * time.Second)
+					_ = tc2.SetReadBuffer(2 * 1024 * 1024)
+					_ = tc2.SetWriteBuffer(2 * 1024 * 1024)
+				}
+				tlsConn2 := tls.Client(rawConn2, &tls.Config{
+					ServerName:         s.Host,
+					InsecureSkipVerify: true,
+				})
+				if err2 := tlsConn2.Handshake(); err2 != nil {
+					_ = rawConn2.Close()
+					return nil, nil, err
+				}
+				log.Printf("[TURN-DIRECT] TLS cert verify failed for %s (%v), connected with InsecureSkipVerify", hostPort, err)
+				rawConn = rawConn2
+				pktConn = turn.NewSTUNConn(tlsConn2)
+			} else {
+				pktConn = turn.NewSTUNConn(tlsConn)
 			}
-			pktConn = turn.NewSTUNConn(tlsConn)
 		} else {
 			pktConn = turn.NewSTUNConn(rawConn)
 		}
@@ -1275,6 +1302,18 @@ func RunTurnDirectClient(
 		return false, nil, nil, proto.AuthResponse{}
 	}
 
+	toTLSFallback := func(list []xmpp.IceServer) []xmpp.IceServer {
+		var out []xmpp.IceServer
+		for _, item := range list {
+			if strings.EqualFold(item.Type, "turn") && strings.EqualFold(item.Transport, "tcp") && item.Port == 443 {
+				cp := item
+				cp.Type = "turns"
+				out = append(out, cp)
+			}
+		}
+		return out
+	}
+
 	udpOK := false
 	tcpOK := false
 	if (turnProto == "auto" || turnProto == "udp" || turnProto == "both") && len(udpTurns) > 0 {
@@ -1323,6 +1362,12 @@ func RunTurnDirectClient(
 					tcpOK = true
 					firstClient, firstRelay, authResp = c, r, resp
 					activeList = append(activeList, tcpTurns...)
+				} else if tlsList := toTLSFallback(tcpTurns); len(tlsList) > 0 {
+					if ok2, c2, r2, resp2 := probeList(tlsList, "TLS:443"); ok2 {
+						tcpOK = true
+						firstClient, firstRelay, authResp = c2, r2, resp2
+						activeList = append(activeList, tlsList...)
+					}
 				}
 			}
 		}
@@ -1360,6 +1405,14 @@ func RunTurnDirectClient(
 					udpTurns, tcpTurns, realm = cs.udp, cs.tcp, cs.realm
 					activeList = append([]xmpp.IceServer(nil), cs.tcp...)
 					break
+				} else if tlsList := toTLSFallback(cs.tcp); len(tlsList) > 0 {
+					if ok2, c2, r2, resp2 := probeList(tlsList, "TLS:443"); ok2 {
+						tcpOK = true
+						firstClient, firstRelay, authResp = c2, r2, resp2
+						udpTurns, tcpTurns, realm = cs.udp, tlsList, cs.realm
+						activeList = append([]xmpp.IceServer(nil), tlsList...)
+						break
+					}
 				}
 			}
 		}
