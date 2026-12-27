@@ -8,7 +8,6 @@ fn main() {
         if res.exists() {
             println!("cargo:rustc-link-arg-bins={}", res.display());
         }
-        println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
-        println!("cargo:rustc-link-arg-bins=/MANIFESTUAC:level='requireAdministrator' uiAccess='false'");
+        println!("cargo:rustc-link-arg-bins=/MANIFEST:NO");
     }
 }
