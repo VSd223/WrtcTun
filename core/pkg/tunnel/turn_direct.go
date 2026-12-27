@@ -1735,7 +1735,11 @@ func RunTurnDirectClient(
 					}
 					payload := proto.PackBatch(pkts)
 					var totalRawBytes uint64
+					hasUnicast := false
 					for _, p := range pkts {
+						if len(p) >= 20 && (p[0]>>4) == 4 && p[16] < 224 && p[16] != 255 {
+							hasUnicast = true
+						}
 						totalRawBytes += uint64(len(p))
 						putTunBuf(p)
 					}
@@ -1752,7 +1756,9 @@ func RunTurnDirectClient(
 					}
 					nowTx := time.Now().UnixNano()
 					lastTxNs.Store(nowTx)
-					lastDataTxNs.Store(nowTx)
+					if hasUnicast {
+						lastDataTxNs.Store(nowTx)
+					}
 					stats.TxBytes.Add(totalRawBytes)
 					stats.TxPackets.Add(uint64(len(pkts)))
 					stats.Workers[wIdx].TxBytes.Add(totalRawBytes)

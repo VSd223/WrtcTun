@@ -11,8 +11,8 @@ android {
         applicationId = "com.wrtctun.client"
         minSdk = 24
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.1.4"
+        versionCode = 8
+        versionName = "1.1.5"
         buildConfigField("boolean", "CLIENT_ONLY", "false")
     }
 

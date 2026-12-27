@@ -333,20 +333,27 @@ func OpenDesktopTun(ipStr, dnsStr string, mtu int, serverHost string) (TunIO, er
 		if ifName == "" {
 			ifName = "WrtcTun"
 		}
-		_ = exec.Command("netsh", "interface", "ip", "set", "address", "name="+ifName, "static", cleanIP, "255.255.255.0").Run()
+		_ = exec.Command("netsh", "interface", "ip", "set", "address", "name="+ifName, "static", cleanIP, "255.255.255.0", "gateway=172.112.224.2", "gwmetric=5").Run()
 		_ = exec.Command("netsh", "interface", "ip", "set", "dns", "name="+ifName, "static", firstDNS).Run()
 		_ = exec.Command("netsh", "interface", "ip", "set", "interface", ifName, "mtu="+strconv.Itoa(mtu)).Run()
-		time.Sleep(150 * time.Millisecond)
+
+		ifIdx := 0
+		for retry := 0; retry < 10; retry++ {
+			if iface, iErr := net.InterfaceByName(ifName); iErr == nil && iface.Index > 0 {
+				ifIdx = iface.Index
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
 
 		var bypassHosts []string
-		if gwOut, err := exec.Command("powershell", "-NoProfile", "-Command", "(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1).NextHop").Output(); err == nil {
+		if gwOut, err := exec.Command("powershell", "-NoProfile", "-Command", "(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Where-Object {$_.NextHop -ne '0.0.0.0' -and $_.NextHop -ne '172.112.224.2'} | Sort-Object RouteMetric | Select-Object -First 1).NextHop").Output(); err == nil {
 			gw := strings.TrimSpace(string(gwOut))
 			if gw != "" {
 				addBypass := func(targetIP, mask string) {
 					_ = exec.Command("route", "add", targetIP, "mask", mask, gw, "metric", "1").Run()
 					bypassHosts = append(bypassHosts, targetIP)
 				}
-				// Bypass VPS host + known TURN/signaling relays so Wintun never loops its own underlay
 				for _, cidr := range []struct{ net, mask string }{
 					{"185.228.50.0", "255.255.255.0"},
 					{"185.228.51.0", "255.255.255.0"},
@@ -377,15 +384,29 @@ func OpenDesktopTun(ipStr, dnsStr string, mtu int, serverHost string) (TunIO, er
 				}
 			}
 		}
-		// Clean any stale split default routes before adding fresh ones
+
 		_ = exec.Command("route", "delete", "0.0.0.0", "mask", "128.0.0.0").Run()
 		_ = exec.Command("route", "delete", "128.0.0.0", "mask", "128.0.0.0").Run()
-		if out, rErr := exec.Command("route", "add", "0.0.0.0", "mask", "128.0.0.0", "172.112.224.2", "metric", "5").CombinedOutput(); rErr != nil {
-			log.Printf("[TUN] route add 0.0.0.0/1 warn: %v (%s)", rErr, strings.TrimSpace(string(out)))
+		addSplitRoute := func(prefix string) {
+			args := []string{"add", prefix, "mask", "128.0.0.0", "172.112.224.2", "metric", "5"}
+			if ifIdx > 0 {
+				args = append(args, "IF", strconv.Itoa(ifIdx))
+			}
+			for attempt := 0; attempt < 5; attempt++ {
+				out, rErr := exec.Command("route", args...).CombinedOutput()
+				if rErr == nil {
+					return
+				}
+				if attempt == 4 {
+					log.Printf("[TUN] route add %s/1 warn: %v (%s)", prefix, rErr, strings.TrimSpace(string(out)))
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
 		}
-		if out, rErr := exec.Command("route", "add", "128.0.0.0", "mask", "128.0.0.0", "172.112.224.2", "metric", "5").CombinedOutput(); rErr != nil {
-			log.Printf("[TUN] route add 128.0.0.0/1 warn: %v (%s)", rErr, strings.TrimSpace(string(out)))
-		}
+		addSplitRoute("0.0.0.0")
+		addSplitRoute("128.0.0.0")
+		log.Printf("[TUN] Windows interface %s (ifIdx=%d, ip=%s) routes configured", ifName, ifIdx, cleanIP)
+
 		onCloseFn = func() {
 			_ = exec.Command("route", "delete", "0.0.0.0", "mask", "128.0.0.0").Run()
 			_ = exec.Command("route", "delete", "128.0.0.0", "mask", "128.0.0.0").Run()
