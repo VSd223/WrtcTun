@@ -689,73 +689,28 @@ impl eframe::App for WrtcTunPcApp {
         if !self.win_corners_applied {
             self.win_corners_applied = true;
             #[cfg(windows)]
-            apply_win11_rounded_corners();
+            apply_win_titlebar_theme(p.topbar);
         }
 
-        // Paint window shell & subtle border
+        // Paint window shell
         let screen_rect = ctx.screen_rect();
-        let shell_round = if is_max { Rounding::ZERO } else { Rounding::same(14.0_f32) };
-        ctx.layer_painter(egui::LayerId::background()).rect(
+        ctx.layer_painter(egui::LayerId::background()).rect_filled(
             screen_rect,
-            shell_round,
+            Rounding::ZERO,
             p.bg,
-            if is_max { Stroke::NONE } else { Stroke::new(1.0_f32, p.border) },
         );
 
-        // Frameless window edge/corner resize handling
-        if !is_max {
-            if let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) {
-                let m = 6.0_f32;
-                let left = (pos.x - screen_rect.left()).abs() <= m;
-                let right = (screen_rect.right() - pos.x).abs() <= m;
-                let top = (pos.y - screen_rect.top()).abs() <= m;
-                let bottom = (screen_rect.bottom() - pos.y).abs() <= m;
-                let resize_dir = match (left, right, top, bottom) {
-                    (true, _, true, _) => Some(egui::ResizeDirection::NorthWest),
-                    (_, true, true, _) => Some(egui::ResizeDirection::NorthEast),
-                    (true, _, _, true) => Some(egui::ResizeDirection::SouthWest),
-                    (_, true, _, true) => Some(egui::ResizeDirection::SouthEast),
-                    (true, _, _, _) => Some(egui::ResizeDirection::West),
-                    (_, true, _, _) => Some(egui::ResizeDirection::East),
-                    (_, _, true, _) => Some(egui::ResizeDirection::North),
-                    (_, _, _, true) => Some(egui::ResizeDirection::South),
-                    _ => None,
-                };
-                if let Some(dir) = resize_dir {
-                    let cur = match dir {
-                        egui::ResizeDirection::North | egui::ResizeDirection::South => egui::CursorIcon::ResizeVertical,
-                        egui::ResizeDirection::East | egui::ResizeDirection::West => egui::CursorIcon::ResizeHorizontal,
-                        egui::ResizeDirection::NorthWest | egui::ResizeDirection::SouthEast => egui::CursorIcon::ResizeNwSe,
-                        egui::ResizeDirection::NorthEast | egui::ResizeDirection::SouthWest => egui::CursorIcon::ResizeNeSw,
-                    };
-                    ctx.set_cursor_icon(cur);
-                    if ctx.input(|i| i.pointer.primary_pressed()) {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
-                    }
-                }
-            }
-        }
-
-        // Top Bar (Frameless draggable titlebar + custom Min/Max/Close buttons)
-        let top_round = if is_max {
-            Rounding::ZERO
-        } else {
-            Rounding { nw: 14.0_f32, ne: 14.0_f32, sw: 0.0_f32, se: 0.0_f32 }
-        };
-        let mut theme_trigger_pos = Pos2::new(screen_rect.right() - 420.0_f32, 54.0_f32);
+        // Top Header Bar
+        let mut theme_trigger_pos = Pos2::new(screen_rect.right() - 240.0_f32, 54.0_f32);
         egui::TopBottomPanel::top("top_bar")
             .frame(
                 Frame::none()
                     .fill(p.topbar)
-                    .rounding(top_round)
+                    .rounding(Rounding::ZERO)
                     .stroke(Stroke::new(1.0_f32, p.border))
                     .inner_margin(Margin::symmetric(16.0_f32, 10.0_f32)),
             )
             .show(ctx, |ui| {
-                let drag_resp = ui.interact(ui.max_rect(), ui.id().with("win_drag"), egui::Sense::drag());
-                if drag_resp.drag_started() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-                }
                 ui.horizontal(|ui| {
                     if let Some(tex) = &self.app_icon_tex {
                         let (r, _) = ui.allocate_exact_size(Vec2::splat(34.0_f32), egui::Sense::hover());
@@ -769,35 +724,10 @@ impl eframe::App for WrtcTunPcApp {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0_f32;
                         ui.label(RichText::new("WrtcTun PC").size(15.5_f32).strong().color(p.text));
-                        ui.label(RichText::new("Rust UI • Go Core v1.1.5").size(10.5_f32).color(p.muted));
+                        ui.label(RichText::new(concat!("Rust UI • Go Core v", env!("CARGO_PKG_VERSION"))).size(10.5_f32).color(p.muted));
                     });
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        // Custom Close / Maximize / Minimize buttons
-                        let (c_r, c_resp) = ui.allocate_exact_size(Vec2::splat(28.0_f32), egui::Sense::click());
-                        let c_bg = if c_resp.hovered() { ROSE } else { p.inner };
-                        ui.painter().rect_filled(c_r, Rounding::same(8.0_f32), c_bg);
-                        let cc = c_r.center();
-                        let c_col = if c_resp.hovered() { Color32::WHITE } else { p.muted };
-                        ui.painter().line_segment([Pos2::new(cc.x - 4.0, cc.y - 4.0), Pos2::new(cc.x + 4.0, cc.y + 4.0)], Stroke::new(1.5_f32, c_col));
-                        ui.painter().line_segment([Pos2::new(cc.x + 4.0, cc.y - 4.0), Pos2::new(cc.x - 4.0, cc.y + 4.0)], Stroke::new(1.5_f32, c_col));
-                        if c_resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
-                        if c_resp.clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
-
-                        let (m_r, m_resp) = ui.allocate_exact_size(Vec2::splat(28.0_f32), egui::Sense::click());
-                        ui.painter().rect_filled(m_r, Rounding::same(8.0_f32), if m_resp.hovered() { p.card } else { p.inner });
-                        ui.painter().rect_stroke(egui::Rect::from_center_size(m_r.center(), Vec2::splat(9.0_f32)), Rounding::same(1.5_f32), Stroke::new(1.4_f32, if m_resp.hovered() { p.text } else { p.muted }));
-                        if m_resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
-                        if m_resp.clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_max)); }
-
-                        let (n_r, n_resp) = ui.allocate_exact_size(Vec2::splat(28.0_f32), egui::Sense::click());
-                        ui.painter().rect_filled(n_r, Rounding::same(8.0_f32), if n_resp.hovered() { p.card } else { p.inner });
-                        let nc = n_r.center();
-                        ui.painter().line_segment([Pos2::new(nc.x - 4.5, nc.y + 2.0), Pos2::new(nc.x + 4.5, nc.y + 2.0)], Stroke::new(1.6_f32, if n_resp.hovered() { p.text } else { p.muted }));
-                        if n_resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
-                        if n_resp.clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)); }
-
-                        ui.add_space(6.0_f32);
 
                         let (st_txt, st_col) = match &tel.status {
                             ConnStatus::Connected => ("Подключено", p.ok),
@@ -3053,7 +2983,7 @@ impl WrtcTunPcApp {
 }
 
 #[cfg(windows)]
-fn apply_win11_rounded_corners() {
+fn apply_win_titlebar_theme(topbar: Color32) {
     #[link(name = "user32")]
     extern "system" {
         fn GetActiveWindow() -> isize;
@@ -3069,8 +2999,10 @@ fn apply_win11_rounded_corners() {
             hwnd = GetForegroundWindow();
         }
         if hwnd != 0 {
-            let pref: u32 = 2; // DWMWCP_ROUND
-            let _ = DwmSetWindowAttribute(hwnd, 33, &pref as *const u32, 4);
+            let dark: u32 = 1; // DWMWA_USE_IMMERSIVE_DARK_MODE
+            let _ = DwmSetWindowAttribute(hwnd, 20, &dark as *const u32, 4);
+            let colorref: u32 = ((topbar.b() as u32) << 16) | ((topbar.g() as u32) << 8) | (topbar.r() as u32);
+            let _ = DwmSetWindowAttribute(hwnd, 35, &colorref as *const u32, 4); // DWMWA_CAPTION_COLOR
         }
     }
 }
@@ -3105,8 +3037,8 @@ fn main() -> eframe::Result<()> {
         .with_inner_size([880.0_f32, 660.0_f32])
         .with_min_inner_size([620.0_f32, 460.0_f32])
         .with_resizable(true)
-        .with_decorations(false)
-        .with_transparent(true);
+        .with_decorations(true)
+        .with_transparent(false);
     if let Some(icon) = load_app_icon() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
     }
