@@ -141,6 +141,7 @@ fn run_install(
         .args(["/F", "/IM", "wrtctun-core.exe"])
         .creation_flags(CREATE_NO_WINDOW)
         .output();
+    thread::sleep(std::time::Duration::from_millis(250));
 
     fs::create_dir_all(dir).map_err(|e| format!("Не удалось создать папку: {e}"))?;
 
@@ -286,48 +287,57 @@ impl eframe::App for SetupApp {
                         ui.add_enabled(!self.installing && !self.finished, egui::Checkbox::new(&mut self.launch_after, "Запустить WrtcTun PC после установки"));
                     });
 
-                ui.add_space(12.0);
-                // Progress bar
-                ui.label(RichText::new(&self.status).size(12.0).color(if self.error.is_some() { ROSE } else if self.finished { OK } else { TEXT }));
-                if let Some(err) = &self.error {
-                    ui.label(RichText::new(err).size(11.5).color(ROSE));
-                }
-                ui.add_space(6.0);
-                let (bar_r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), egui::Sense::hover());
-                ui.painter().rect_filled(bar_r, Rounding::same(99.0), INNER);
-                let fill_w = (bar_r.width() * self.progress.clamp(0.0, 1.0)).max(0.0);
-                if fill_w > 1.0 {
-                    let fill_r = egui::Rect::from_min_size(bar_r.min, Vec2::new(fill_w, bar_r.height()));
-                    ui.painter().rect_filled(fill_r, Rounding::same(99.0), if self.finished { OK } else { ACCENT });
-                }
+                ui.add_space(10.0);
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::RIGHT), |ui| {
+                    ui.horizontal(|ui| {
+                        if self.finished {
+                            let btn = egui::Button::new(RichText::new("Готово").size(13.0).strong().color(Color32::from_rgb(5, 16, 24)))
+                                .fill(OK)
+                                .rounding(Rounding::same(10.0))
+                                .min_size(Vec2::new(124.0, 36.0));
+                            if ui.add(btn).clicked() {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                        } else {
+                            let btn = egui::Button::new(RichText::new(if self.installing { "Установка..." } else { "Установить" }).size(13.0).strong().color(Color32::from_rgb(5, 16, 24)))
+                                .fill(ACCENT)
+                                .rounding(Rounding::same(10.0))
+                                .min_size(Vec2::new(140.0, 36.0));
+                            if ui.add_enabled(!self.installing, btn).clicked() {
+                                self.start_install();
+                            }
+                        }
+                    });
+                    ui.add_space(10.0);
 
-                ui.add_space(14.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if self.finished {
-                        let btn = egui::Button::new(RichText::new("Готово").size(13.0).strong().color(Color32::from_rgb(5, 16, 24)))
-                            .fill(OK)
-                            .rounding(Rounding::same(10.0))
-                            .min_size(Vec2::new(120.0, 36.0));
-                        if ui.add(btn).clicked() {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                        ui.label(RichText::new(&self.status).size(12.0).color(if self.error.is_some() { ROSE } else if self.finished { OK } else { TEXT }));
+                        if let Some(err) = &self.error {
+                            ui.add_space(2.0);
+                            egui::ScrollArea::vertical().max_height(46.0).show(ui, |ui| {
+                                ui.label(RichText::new(err).size(11.0).color(ROSE));
+                            });
                         }
-                    } else {
-                        let btn = egui::Button::new(RichText::new(if self.installing { "Установка..." } else { "Установить" }).size(13.0).strong().color(Color32::from_rgb(5, 16, 24)))
-                            .fill(ACCENT)
-                            .rounding(Rounding::same(10.0))
-                            .min_size(Vec2::new(136.0, 36.0));
-                        if ui.add_enabled(!self.installing, btn).clicked() {
-                            self.start_install();
+                        ui.add_space(6.0);
+                        let (bar_r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), egui::Sense::hover());
+                        ui.painter().rect_filled(bar_r, Rounding::same(99.0), INNER);
+                        let fill_w = (bar_r.width() * self.progress.clamp(0.0, 1.0)).max(0.0);
+                        if fill_w > 1.0 {
+                            let fill_r = egui::Rect::from_min_size(bar_r.min, Vec2::new(fill_w, bar_r.height()));
+                            ui.painter().rect_filled(fill_r, Rounding::same(99.0), if self.finished { OK } else { ACCENT });
                         }
-                    }
+                    });
                 });
             });
     }
 }
 
 fn do_uninstall(dir: &Path) {
-    let _ = Command::new("taskkill").args(["/F", "/IM", "wrtctun-pc.exe"]).creation_flags(CREATE_NO_WINDOW).output();
     let _ = Command::new("taskkill").args(["/F", "/IM", "wrtctun-core.exe"]).creation_flags(CREATE_NO_WINDOW).output();
+    let _ = Command::new("taskkill").args(["/F", "/IM", "wrtctun-pc.exe"]).creation_flags(CREATE_NO_WINDOW).output();
+    thread::sleep(std::time::Duration::from_millis(300));
+    let _ = Command::new("route").args(["delete", "0.0.0.0", "mask", "128.0.0.0"]).creation_flags(CREATE_NO_WINDOW).output();
+    let _ = Command::new("route").args(["delete", "128.0.0.0", "mask", "128.0.0.0"]).creation_flags(CREATE_NO_WINDOW).output();
     if let Ok(up) = std::env::var("USERPROFILE") {
         let _ = fs::remove_file(PathBuf::from(up).join("Desktop").join("WrtcTun PC.lnk"));
     }
@@ -379,7 +389,7 @@ fn main() -> eframe::Result<()> {
     }
 
     let mut vp = egui::ViewportBuilder::default()
-        .with_inner_size([480.0, 360.0])
+        .with_inner_size([490.0, 430.0])
         .with_resizable(false)
         .with_decorations(false)
         .with_transparent(true);
