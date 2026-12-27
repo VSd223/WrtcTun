@@ -132,6 +132,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -147,13 +148,16 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -183,21 +187,30 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
         RuBlocklistManager.autoSyncInBackground(this)
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    background = BgDark,
-                    surface = CardDark,
-                    surfaceVariant = SurfaceVariantDark,
-                    primary = Cyan,
-                    primaryContainer = Color(0xFF1565C0),
-                    secondary = Emerald,
-                    tertiary = Color(0xFF26C6DA),
-                    error = Rose,
-                    outline = Color(0xFF475569),
-                    outlineVariant = BorderDark,
-                ),
-            ) {
-                WrtcTunApp(importedCfgTrigger = importedCfgTrigger)
+            val sysCfg = LocalConfiguration.current
+            val baseDensity = LocalDensity.current
+            val widthScale = (sysCfg.screenWidthDp.toFloat() / 390f).coerceIn(0.84f, 1.04f)
+            val adaptedDensity = Density(
+                density = baseDensity.density * widthScale,
+                fontScale = baseDensity.fontScale.coerceIn(0.90f, 1.05f),
+            )
+            CompositionLocalProvider(LocalDensity provides adaptedDensity) {
+                MaterialTheme(
+                    colorScheme = darkColorScheme(
+                        background = BgDark,
+                        surface = CardDark,
+                        surfaceVariant = SurfaceVariantDark,
+                        primary = Cyan,
+                        primaryContainer = Color(0xFF1565C0),
+                        secondary = Emerald,
+                        tertiary = Color(0xFF26C6DA),
+                        error = Rose,
+                        outline = Color(0xFF475569),
+                        outlineVariant = BorderDark,
+                    ),
+                ) {
+                    WrtcTunApp(importedCfgTrigger = importedCfgTrigger)
+                }
             }
         }
     }

@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -760,22 +761,27 @@ fun TunnelTab(
             }
         }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             StatCard(
                 title = "Отправлено (TX)",
                 value = formatBytes(state.txBytes),
-                sub = "${formatBytes(state.txSpeedBps)}/с • ${state.txPackets} pkts",
+                sub = "${formatBytes(state.txSpeedBps)}/с · ${state.txPackets} pkts",
                 color = Cyan,
                 icon = Icons.Rounded.ArrowUpward,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
             )
             StatCard(
                 title = "Получено (RX)",
                 value = formatBytes(state.rxBytes),
-                sub = "${formatBytes(state.rxSpeedBps)}/с • ${state.rxPackets} pkts",
+                sub = "${formatBytes(state.rxSpeedBps)}/с · ${state.rxPackets} pkts",
                 color = Emerald,
                 icon = Icons.Rounded.ArrowDownward,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
             )
         }
 
@@ -901,8 +907,10 @@ fun TunnelTab(
                 Text(
                     if (BuildConfig.CLIENT_ONLY) "Защищённый канал (скрыто)" else cfg.activeRoom.ifBlank { cfg.roomUrl },
                     color = Color.White,
-                    fontSize = 13.sp,
+                    fontSize = 11.5.sp,
                     fontFamily = FontFamily.Monospace,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -910,7 +918,9 @@ fun TunnelTab(
                     Text(
                         "DNS: ${cfg.customDns.ifBlank { "77.88.8.8" }} • BWE: ${cfg.bweMode} • ${cfg.mimicMode}",
                         color = TextMuted,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

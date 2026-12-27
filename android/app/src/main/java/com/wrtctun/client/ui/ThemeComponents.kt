@@ -414,11 +414,13 @@ internal fun ProxyNavigationBar(
                             Spacer(Modifier.height(3.dp))
                             Text(
                                 text = item.label,
-                                fontSize = 10.sp,
+                                fontSize = if (itemWidth < 68.dp) 9.sp else 10.sp,
                                 fontWeight = if (emphasis > 0.5f) FontWeight.Bold else FontWeight.Medium,
                                 color = iconColor,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 2.dp),
                             )
                         }
                     }
@@ -504,11 +506,11 @@ fun StatCard(
                 if (icon != null) {
                     Icon(icon, null, tint = color, modifier = Modifier.size(14.dp))
                 }
-                Text(title, color = TextMuted, fontSize = 11.sp)
+                Text(title, color = TextMuted, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(4.dp))
-            Text(value, color = color, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(sub, color = TextMuted, fontSize = 11.sp)
+            Text(value, color = color, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = TextMuted, fontSize = 10.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
     }
 }

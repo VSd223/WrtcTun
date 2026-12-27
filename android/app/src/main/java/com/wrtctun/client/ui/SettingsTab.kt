@@ -673,6 +673,9 @@ fun ExclusionsTab(
     var newExDomain by remember { mutableStateOf("") }
     var appSearch by remember { mutableStateOf("") }
     var onlySelectedApps by remember { mutableStateOf(false) }
+    var showSystemApps by remember { mutableStateOf(false) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var importText by remember { mutableStateOf("") }
     var installedApps by remember { mutableStateOf<List<InstalledAppEntry>>(emptyList()) }
     var appsLoading by remember { mutableStateOf(false) }
 
@@ -709,10 +712,8 @@ fun ExclusionsTab(
                         val pkg = info.packageName ?: return@forEach
                         if (pkg == myPkg || seen.containsKey(pkg)) return@forEach
                         val isSys = (info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
-                        if (!isSys || pm.getLaunchIntentForPackage(pkg) != null) {
-                            val label = runCatching { pm.getApplicationLabel(info).toString() }.getOrDefault(pkg)
-                            seen[pkg] = InstalledAppEntry(pkg, label, isSys)
-                        }
+                        val label = runCatching { pm.getApplicationLabel(info).toString() }.getOrDefault(pkg)
+                        seen[pkg] = InstalledAppEntry(pkg, label, isSys)
                     }
                     seen.values
                         .sortedWith(compareBy<InstalledAppEntry> { it.isSystem }.thenBy { it.label.lowercase() })
@@ -1237,15 +1238,63 @@ fun ExclusionsTab(
                     }
                 }
 
-                FilterChip(
-                    selected = onlySelectedApps,
-                    onClick = { onlySelectedApps = !onlySelectedApps },
-                    label = { Text("Только выбранные (${excludedAppSet.size})", fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-                        selectedLabelColor = MaterialTheme.colorScheme.primary,
-                    ),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = onlySelectedApps,
+                        onClick = { onlySelectedApps = !onlySelectedApps },
+                        label = { Text("Выбранные (${excludedAppSet.size})", fontSize = 11.5.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                            selectedLabelColor = MaterialTheme.colorScheme.primary,
+                        ),
+                    )
+                    FilterChip(
+                        selected = showSystemApps,
+                        onClick = { showSystemApps = !showSystemApps },
+                        label = { Text("Системные", fontSize = 11.5.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                            selectedLabelColor = MaterialTheme.colorScheme.primary,
+                        ),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            importText = ""
+                            showImportDialog = true
+                        },
+                        modifier = Modifier.weight(1f).height(38.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                    ) {
+                        Text("Импорт списка", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (excludedAppSet.isEmpty()) {
+                                showAppNotice("Список приложений пуст")
+                            } else {
+                                copyText(context, excludedAppSet.sorted().joinToString("\n"))
+                                showAppNotice("Скопировано приложений: ${excludedAppSet.size}")
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(38.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    ) {
+                        Text("Экспорт (${excludedAppSet.size})", fontSize = 12.sp)
+                    }
+                }
 
                 if (appsLoading) {
                     Row(
@@ -1261,12 +1310,16 @@ fun ExclusionsTab(
                     }
                 } else {
                     val q = appSearch.trim().lowercase()
-                    val visibleApps = remember(installedApps, q, onlySelectedApps, excludedAppSet) {
+                    val visibleApps = remember(installedApps, q, onlySelectedApps, showSystemApps, excludedAppSet) {
                         installedApps.filter { app ->
+                            val matchesSys = showSystemApps || !app.isSystem || excludedAppSet.contains(app.packageName) || q.isNotEmpty()
                             val matchesSearch = q.isEmpty() || app.label.lowercase().contains(q) || app.packageName.lowercase().contains(q)
                             val matchesFilter = !onlySelectedApps || excludedAppSet.contains(app.packageName)
-                            matchesSearch && matchesFilter
-                        }.sortedByDescending { excludedAppSet.contains(it.packageName) }
+                            matchesSys && matchesSearch && matchesFilter
+                        }.sortedWith(
+                            compareByDescending<InstalledAppEntry> { excludedAppSet.contains(it.packageName) }
+                                .thenBy { it.label.lowercase() }
+                        )
                     }
                     if (visibleApps.isEmpty()) {
                         Text(
@@ -1276,8 +1329,18 @@ fun ExclusionsTab(
                             modifier = Modifier.padding(vertical = 8.dp),
                         )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            visibleApps.take(80).forEach { app ->
+                        Text(
+                            "Показано: ${visibleApps.size}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                        )
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(420.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            items(visibleApps, key = { it.packageName }) { app ->
                                 val isEx = excludedAppSet.contains(app.packageName)
                                 Surface(
                                     color = if (isEx) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
@@ -1300,14 +1363,34 @@ fun ExclusionsTab(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                            Text(
-                                                text = app.label,
-                                                color = if (isEx) MaterialTheme.colorScheme.primary else Color.White,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = app.label,
+                                                    color = if (isEx) MaterialTheme.colorScheme.primary else Color.White,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                )
+                                                if (app.isSystem) {
+                                                    Surface(
+                                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                                        shape = RoundedCornerShape(5.dp),
+                                                    ) {
+                                                        Text(
+                                                            "СИС",
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
                                             Text(
                                                 text = app.packageName,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1333,6 +1416,65 @@ fun ExclusionsTab(
                 }
             }
         }
+    }
+
+    if (showImportDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            title = { Text("Импорт списка приложений", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Вставьте package name (по одному в строке или через запятую), например: org.telegram.messenger",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = importText,
+                        onValueChange = { importText = it },
+                        placeholder = { Text("com.whatsapp\norg.telegram.messenger", fontSize = 12.sp) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp, max = 200.dp),
+                        textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            val clip = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                            if (clip.isNotBlank()) {
+                                importText = clip
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Вставить из буфера", fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val parsed = importText.split(',', '\n', ';', ' ')
+                            .map { it.trim() }
+                            .filter { it.contains('.') && !it.contains(' ') }
+                        if (parsed.isNotEmpty()) {
+                            val merged = (excludedAppSet + parsed).sorted().joinToString(", ")
+                            onChange(cfg.copy(excludedApps = merged))
+                            showAppNotice("Импортировано пакетов: ${parsed.size}")
+                        } else {
+                            showAppNotice("Не найдено корректных package name")
+                        }
+                        showImportDialog = false
+                    },
+                ) {
+                    Text("Добавить")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showImportDialog = false }) {
+                    Text("Отмена")
+                }
+            },
+        )
     }
 }
 
