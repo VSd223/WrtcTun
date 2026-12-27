@@ -2850,7 +2850,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "WrtcTun PC",
+        "WrtcTun",
         options,
         Box::new(|cc| Ok(Box::new(WrtcTunPcApp::new(cc)))),
     )

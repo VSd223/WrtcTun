@@ -162,16 +162,17 @@ fn run_install(
     let _ = tx.send(InstallMsg::Progress(0.88, "Создание ярлыков...".into()));
     if desktop {
         if let Ok(up) = std::env::var("USERPROFILE") {
-            let lnk = PathBuf::from(up).join("Desktop").join("WrtcTun PC.lnk");
+            let _ = fs::remove_file(PathBuf::from(&up).join("Desktop").join("WrtcTun PC.lnk"));
+            let lnk = PathBuf::from(&up).join("Desktop").join("WrtcTun.lnk");
             create_shortcut(&lnk, &pc_exe, dir, "");
         }
     }
     if start_menu {
         if let Ok(appdata) = std::env::var("APPDATA") {
             let sm_dir = PathBuf::from(appdata).join("Microsoft\\Windows\\Start Menu\\Programs\\WrtcTun");
-            create_shortcut(&sm_dir.join("WrtcTun PC.lnk"), &pc_exe, dir, "");
+            create_shortcut(&sm_dir.join("WrtcTun.lnk"), &pc_exe, dir, "");
             create_shortcut(
-                &sm_dir.join("Удалить WrtcTun PC.lnk"),
+                &sm_dir.join("Удалить WrtcTun.lnk"),
                 &dir.join("uninstall.exe"),
                 dir,
                 &format!("--uninstall \"{}\"", dir.display()),
@@ -183,7 +184,7 @@ fn run_install(
     let reg_key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\WrtcTun";
     let uninst_cmd = format!("\"{}\" --uninstall \"{}\"", dir.join("uninstall.exe").display(), dir.display());
     for (name, val) in [
-        ("DisplayName", "WrtcTun PC"),
+        ("DisplayName", "WrtcTun"),
         ("DisplayVersion", "1.0.0"),
         ("Publisher", "VSd223 (WrtcTun Project)"),
         ("InstallLocation", &dir.to_string_lossy()),
@@ -339,7 +340,8 @@ fn do_uninstall(dir: &Path) {
     let _ = Command::new("route").args(["delete", "0.0.0.0", "mask", "128.0.0.0"]).creation_flags(CREATE_NO_WINDOW).output();
     let _ = Command::new("route").args(["delete", "128.0.0.0", "mask", "128.0.0.0"]).creation_flags(CREATE_NO_WINDOW).output();
     if let Ok(up) = std::env::var("USERPROFILE") {
-        let _ = fs::remove_file(PathBuf::from(up).join("Desktop").join("WrtcTun PC.lnk"));
+        let _ = fs::remove_file(PathBuf::from(&up).join("Desktop").join("WrtcTun.lnk"));
+        let _ = fs::remove_file(PathBuf::from(&up).join("Desktop").join("WrtcTun PC.lnk"));
     }
     if let Ok(appdata) = std::env::var("APPDATA") {
         let _ = fs::remove_dir_all(PathBuf::from(appdata).join("Microsoft\\Windows\\Start Menu\\Programs\\WrtcTun"));
