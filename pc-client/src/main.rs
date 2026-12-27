@@ -2,11 +2,13 @@
 
 mod core_runner;
 mod models;
+mod updater;
 
 use core_runner::{ConnStatus, CoreRunner};
 use eframe::egui::{self, Align, Color32, FontId, Frame, Layout, Margin, Pos2, RichText, Rounding, Stroke, Vec2};
 use models::{export_config_json, load_state, parse_config_input, save_state, AppStatePersist, AppTheme, DesktopMode, NavLayout, SavedProfile};
 use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const ROSE: Color32 = Color32::from_rgb(239, 68, 68);
@@ -200,6 +202,7 @@ struct WrtcTunPcApp {
     copied_profile: Option<(String, Instant)>,
     screenshot_path: Option<String>,
     screenshot_frames: u32,
+    update_state: Arc<Mutex<updater::UpdateState>>,
 }
 
 impl WrtcTunPcApp {
@@ -242,6 +245,8 @@ impl WrtcTunPcApp {
             Ok("logs") => Tab::Logs,
             _ => Tab::Tunnel,
         };
+        let update_state = Arc::new(Mutex::new(updater::UpdateState::default()));
+        updater::check_for_update_async(Arc::clone(&update_state), false);
         Self {
             state: st,
             runner: CoreRunner::new(),
@@ -288,6 +293,7 @@ impl WrtcTunPcApp {
             copied_profile: None,
             screenshot_path: std::env::var("WRTCTUN_SCREENSHOT").ok(),
             screenshot_frames: 0,
+            update_state,
         }
     }
 
@@ -956,12 +962,46 @@ impl eframe::App for WrtcTunPcApp {
                         );
                     }
                     ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-                        let dot_col = if matches!(tel.status, ConnStatus::Connected) { p.ok } else { p.accent };
-                        ui.horizontal(|ui| {
+                        let upd_snap = self.update_state.lock().map(|g| g.clone()).unwrap_or_default();
+                        let has_upd = upd_snap.pending.is_some();
+                        let dot_col = if has_upd {
+                            p.accent_bright
+                        } else if matches!(tel.status, ConnStatus::Connected) {
+                            p.ok
+                        } else {
+                            p.accent
+                        };
+                        let lbl_text = if upd_snap.checking {
+                            "Проверка обновлений...".to_string()
+                        } else if let Some(ref info) = upd_snap.pending {
+                            format!("Доступно v{}", info.version)
+                        } else {
+                            format!("v{} • Стабильно", env!("CARGO_PKG_VERSION"))
+                        };
+                        let resp = ui.horizontal(|ui| {
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0_f32), egui::Sense::hover());
                             ui.painter().circle_filled(r.center(), 3.5_f32, dot_col);
-                            ui.label(RichText::new(concat!("v", env!("CARGO_PKG_VERSION"), " • Стабильно")).size(11.0_f32).color(p.muted));
-                        });
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(lbl_text)
+                                        .size(11.0_f32)
+                                        .color(if has_upd { p.accent_bright } else { p.muted }),
+                                )
+                                .sense(egui::Sense::click()),
+                            )
+                        }).inner;
+                        if resp.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        if resp.clicked() {
+                            if has_upd {
+                                if let Ok(mut st) = self.update_state.lock() {
+                                    st.show_modal = true;
+                                }
+                            } else {
+                                updater::check_for_update_async(Arc::clone(&self.update_state), true);
+                            }
+                        }
                     });
                 });
         }
@@ -1115,6 +1155,80 @@ impl eframe::App for WrtcTunPcApp {
                                     ui.label(RichText::new(msg).strong().size(13.0_f32).color(Color32::from_rgb(15, 23, 42)));
                                 });
                             });
+                    });
+            }
+        }
+
+        // Auto-update notice & modal dialog
+        let mut upd_notice_msg: Option<String> = None;
+        let upd_snap = self.update_state.lock().map(|mut st| {
+            if st.notice_up_to_date {
+                st.notice_up_to_date = false;
+                upd_notice_msg = Some(st.status.clone());
+            }
+            st.clone()
+        }).unwrap_or_default();
+        if let Some(nmsg) = upd_notice_msg {
+            self.show_notice(nmsg);
+        }
+
+        if upd_snap.show_modal {
+            if let Some(ref info) = upd_snap.pending {
+                egui::Area::new(egui::Id::new("pc_update_modal_backdrop"))
+                    .fixed_pos(Pos2::ZERO)
+                    .show(ctx, |ui| {
+                        let sr = ctx.screen_rect();
+                        ui.painter().rect_filled(sr, Rounding::ZERO, Color32::from_rgba_unmultiplied(4, 8, 16, 175));
+                    });
+                egui::Window::new("pc_update_modal")
+                    .title_bar(false)
+                    .resizable(false)
+                    .collapsible(false)
+                    .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                    .fixed_size(Vec2::new(430.0_f32, 260.0_f32))
+                    .frame(
+                        Frame::none()
+                            .fill(p.card)
+                            .stroke(Stroke::new(1.2_f32, p.accent))
+                            .rounding(Rounding::same(16.0_f32))
+                            .inner_margin(Margin::same(18.0_f32)),
+                    )
+                    .show(ctx, |ui| {
+                        ui.label(RichText::new(format!("Доступно обновление v{}", info.version)).size(17.0_f32).strong().color(p.text));
+                        ui.label(RichText::new(format!("Текущая версия: v{}", env!("CARGO_PKG_VERSION"))).size(12.0_f32).color(p.muted));
+                        ui.add_space(6.0_f32);
+                        Frame::none()
+                            .fill(p.inner)
+                            .stroke(Stroke::new(1.0_f32, p.border))
+                            .rounding(Rounding::same(10.0_f32))
+                            .inner_margin(Margin::same(10.0_f32))
+                            .show(ui, |ui| {
+                                egui::ScrollArea::vertical().max_height(130.0_f32).show(ui, |ui| {
+                                    ui.set_min_width(ui.available_width());
+                                    let txt = if info.notes.is_empty() { "Исправления и улучшения стабильности." } else { info.notes.as_str() };
+                                    ui.label(RichText::new(txt).size(12.0_f32).color(p.text));
+                                });
+                            });
+                        ui.add_space(8.0_f32);
+                        if upd_snap.downloading || !upd_snap.status.is_empty() {
+                            ui.label(RichText::new(&upd_snap.status).size(12.0_f32).color(p.accent_bright));
+                            ui.add_space(4.0_f32);
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if !upd_snap.downloading {
+                                if ui.add(Self::accent_btn("Обновить сейчас", p.accent, Color32::from_rgb(5, 16, 24), 145.0_f32)).clicked() {
+                                    self.runner.stop();
+                                    updater::download_and_install_async(info.clone(), Arc::clone(&self.update_state));
+                                }
+                                if ui.add(Self::accent_btn("Позже", p.inner, p.text, 85.0_f32)).clicked() {
+                                    if let Ok(mut st) = self.update_state.lock() {
+                                        st.show_modal = false;
+                                    }
+                                }
+                            } else {
+                                ui.add_enabled(false, Self::accent_btn("Загрузка...", p.inner, p.muted, 130.0_f32));
+                            }
+                        });
                     });
             }
         }
@@ -2581,6 +2695,25 @@ impl WrtcTunPcApp {
                 }
                 if ui.add(Self::accent_btn("Releases", p.inner, p.text, 92.0_f32)).clicked() {
                     let _ = open::that("https://github.com/VSd223/WrtcTun/releases");
+                }
+                let upd_snap = self.update_state.lock().map(|g| g.clone()).unwrap_or_default();
+                let btn_lbl = if upd_snap.checking {
+                    "Проверка..."
+                } else if upd_snap.pending.is_some() {
+                    "Обновить"
+                } else {
+                    "Проверить обновления"
+                };
+                let btn_col = if upd_snap.pending.is_some() { p.accent } else { p.inner };
+                let txt_col = if upd_snap.pending.is_some() { Color32::from_rgb(5, 16, 24) } else { p.text };
+                if ui.add(Self::accent_btn(btn_lbl, btn_col, txt_col, 165.0_f32)).clicked() && !upd_snap.checking {
+                    if upd_snap.pending.is_some() {
+                        if let Ok(mut st) = self.update_state.lock() {
+                            st.show_modal = true;
+                        }
+                    } else {
+                        updater::check_for_update_async(Arc::clone(&self.update_state), true);
+                    }
                 }
             });
         });

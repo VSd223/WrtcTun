@@ -342,8 +342,35 @@ fn do_uninstall(dir: &Path) {
     let _ = Command::new("cmd").args(["/C", &cmd]).creation_flags(CREATE_NO_WINDOW).spawn();
 }
 
+fn do_update(dir: &Path) {
+    thread::sleep(std::time::Duration::from_millis(450));
+    let _ = Command::new("taskkill").args(["/F", "/IM", "wrtctun-core.exe"]).creation_flags(CREATE_NO_WINDOW).output();
+    let _ = Command::new("taskkill").args(["/F", "/IM", "wrtctun-pc.exe"]).creation_flags(CREATE_NO_WINDOW).output();
+    thread::sleep(std::time::Duration::from_millis(350));
+
+    let _ = fs::create_dir_all(dir);
+    let pc_exe = dir.join("wrtctun-pc.exe");
+    let _ = decompress_to(PAYLOAD_PC, &pc_exe);
+    let _ = decompress_to(PAYLOAD_CORE, &dir.join("wrtctun-core.exe"));
+    let _ = decompress_to(PAYLOAD_WINTUN, &dir.join("wintun.dll"));
+
+    let uninst = dir.join("uninstall.exe");
+    if uninst.exists() {
+        if let Ok(cur_exe) = std::env::current_exe() {
+            let _ = fs::copy(&cur_exe, &uninst);
+        }
+    }
+    let _ = Command::new(&pc_exe).current_dir(dir).spawn();
+}
+
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
+    if let Some(pos) = args.iter().position(|a| a == "--update") {
+        if let Some(dir) = args.get(pos + 1) {
+            do_update(Path::new(dir));
+        }
+        return Ok(());
+    }
     if let Some(pos) = args.iter().position(|a| a == "--uninstall") {
         if let Some(dir) = args.get(pos + 1) {
             do_uninstall(Path::new(dir));
