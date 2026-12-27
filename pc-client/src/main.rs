@@ -196,6 +196,7 @@ struct WrtcTunPcApp {
     theme_hl_cur: usize,
     sphere_burst: Spring,
     sphere_green: Spring,
+    prev_conn_anim: bool,
     editing_profile_id: Option<String>,
     editing_draft: Option<SavedProfile>,
     edit_show_pass: bool,
@@ -292,6 +293,7 @@ impl WrtcTunPcApp {
             theme_hl_cur: 0,
             sphere_burst: Spring::new(0.0, 210.0, 14.0),
             sphere_green: Spring::new(0.0, 140.0, 22.0),
+            prev_conn_anim: false,
             editing_profile_id: None,
             editing_draft: None,
             edit_show_pass: false,
@@ -1473,6 +1475,10 @@ impl WrtcTunPcApp {
                     let (sy, cy) = ry.sin_cos();
                     let (sx, cx) = rx.sin_cos();
 
+                    if is_conn != self.prev_conn_anim {
+                        self.prev_conn_anim = is_conn;
+                        self.sphere_burst.v = if is_conn { 8.5_f32 } else { 5.5_f32 };
+                    }
                     self.sphere_green.t = if is_conn { 1.0_f32 } else { 0.0_f32 };
                     let lerp_col = |a: Color32, b: Color32, f: f32| -> Color32 {
                         let f = f.clamp(0.0_f32, 1.0_f32);
@@ -1483,7 +1489,7 @@ impl WrtcTunPcApp {
                         )
                     };
                     let idle_col = if is_busy {
-                        AMBER
+                        p.accent_bright
                     } else if resp.hovered() {
                         p.accent_bright
                     } else {
