@@ -696,7 +696,7 @@ impl eframe::App for WrtcTunPcApp {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0_f32;
                         ui.label(RichText::new("WrtcTun PC").size(15.5_f32).strong().color(p.text));
-                        ui.label(RichText::new("Rust UI • Go Core v1.0").size(10.5_f32).color(p.muted));
+                        ui.label(RichText::new("Rust UI • Go Core v1.1.3").size(10.5_f32).color(p.muted));
                     });
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

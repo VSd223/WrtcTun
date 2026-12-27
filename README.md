@@ -47,27 +47,27 @@
 
 ## 📥 Установка
 
-Все готовые сборки доступны на странице [GitHub Releases (v1.1.2)](https://github.com/VSd223/WrtcTun/releases/latest):
+Все готовые сборки доступны на странице [GitHub Releases (v1.1.3)](https://github.com/VSd223/WrtcTun/releases/latest):
 
 ### 📱 Android (7.0+ / API 24+)
 
 **Универсальный установщик (подойдёт для любого устройства):**
-- 📦 [**app-universal-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.2/app-universal-release.apk) — единый APK со всеми архитектурами внутри
+- 📦 [**app-universal-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.3/app-universal-release.apk) — единый APK со всеми архитектурами внутри
 
 **Отдельные сборки под конкретную архитектуру (меньше размер):**
 | Файл | Для каких устройств |
 | :--- | :--- |
-| [**app-arm64-v8a-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.2/app-arm64-v8a-release.apk) | Современные 64-битные ARM-смартфоны *(рекомендуется)* |
-| [**app-armeabi-v7a-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.2/app-armeabi-v7a-release.apk) | Старые 32-битные ARM-устройства |
-| [**app-x86_64-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.2/app-x86_64-release.apk) | 64-битные x86_64 планшеты и эмуляторы |
-| [**app-x86-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.2/app-x86-release.apk) | 32-битные x86 устройства и эмуляторы |
+| [**app-arm64-v8a-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.3/app-arm64-v8a-release.apk) | Современные 64-битные ARM-смартфоны *(рекомендуется)* |
+| [**app-armeabi-v7a-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.3/app-armeabi-v7a-release.apk) | Старые 32-битные ARM-устройства |
+| [**app-x86_64-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.3/app-x86_64-release.apk) | 64-битные x86_64 планшеты и эмуляторы |
+| [**app-x86-release.apk**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.3/app-x86-release.apk) | 32-битные x86 устройства и эмуляторы |
 
 ### 🖥 ПК версия (Windows x64)
 
 | Вариант | Описание |
 | :--- | :--- |
-| 🛠 [**WrtcTun-PC-Setup-x64.exe**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.2/WrtcTun-PC-Setup-x64.exe) | **Установщик Windows** — автоматическая установка в `%LOCALAPPDATA%\WrtcTun`, ярлыки на рабочий стол и в меню «Пуск», удаление через Windows |
-| 📦 [**WrtcTun-PC-Windows-x64.zip**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.2/WrtcTun-PC-Windows-x64.zip) | **Portable-версия** — распакуйте в любую папку и запустите `wrtctun-pc.exe` |
+| 🛠 [**WrtcTun-PC-Setup-x64.exe**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.3/WrtcTun-PC-Setup-x64.exe) | **Установщик Windows** — автоматическая установка в `%LOCALAPPDATA%\WrtcTun`, ярлыки на рабочий стол и в меню «Пуск», удаление через Windows |
+| 📦 [**WrtcTun-PC-Windows-x64.zip**](https://github.com/VSd223/WrtcTun/releases/download/v1.1.3/WrtcTun-PC-Windows-x64.zip) | **Portable-версия** — распакуйте в любую папку и запустите `wrtctun-pc.exe` |
 
 > [!TIP]
 > На Windows для режима **TUN (весь трафик)** запускайте `wrtctun-pc.exe` от имени администратора. Режим **Proxy (SOCKS5 / HTTP)** работает без прав администратора.

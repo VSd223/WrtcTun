@@ -1235,7 +1235,7 @@ func RunTurnDirectClient(
 			if _, err := r.WriteTo(authWire, srvAddr); err != nil {
 				return resp, err
 			}
-			_ = r.SetReadDeadline(time.Now().Add(2 * time.Second))
+			_ = r.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
 			buf := make([]byte, 2048)
 			n, _, err := r.ReadFrom(buf)
 			if err != nil {
@@ -1278,7 +1278,11 @@ func RunTurnDirectClient(
 	udpOK := false
 	tcpOK := false
 	if (turnProto == "auto" || turnProto == "udp" || turnProto == "both") && len(udpTurns) > 0 {
-		ok, c, r, resp := probeList(udpTurns, "UDP")
+		probeUDPs := udpTurns
+		if turnProto == "auto" && len(tcpTurns) > 0 && len(probeUDPs) > 2 {
+			probeUDPs = probeUDPs[:2]
+		}
+		ok, c, r, resp := probeList(probeUDPs, "UDP")
 		if ok {
 			udpOK = true
 			firstClient, firstRelay, authResp = c, r, resp

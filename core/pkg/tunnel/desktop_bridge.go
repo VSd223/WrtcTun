@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.zx2c4.com/wireguard/tun"
 	"golang.zx2c4.com/wireguard/tun/netstack"
@@ -26,6 +27,7 @@ type wgTunAdapter struct {
 	dev     tun.Device
 	mu      sync.Mutex
 	pending [][]byte
+	onClose func()
 }
 
 func WrapWGDevice(dev tun.Device) TunIO {
@@ -84,6 +86,9 @@ func (a *wgTunAdapter) WritePacket(pkt []byte) error {
 }
 
 func (a *wgTunAdapter) Close() error {
+	if a.onClose != nil {
+		a.onClose()
+	}
 	return a.dev.Close()
 }
 
@@ -322,6 +327,7 @@ func OpenDesktopTun(ipStr, dnsStr string, mtu int, serverHost string) (TunIO, er
 			break
 		}
 	}
+	var onCloseFn func()
 	if runtime.GOOS == "windows" {
 		ifName, _ := dev.Name()
 		if ifName == "" {
@@ -329,27 +335,64 @@ func OpenDesktopTun(ipStr, dnsStr string, mtu int, serverHost string) (TunIO, er
 		}
 		_ = exec.Command("netsh", "interface", "ip", "set", "address", "name="+ifName, "static", cleanIP, "255.255.255.0").Run()
 		_ = exec.Command("netsh", "interface", "ip", "set", "dns", "name="+ifName, "static", firstDNS).Run()
-		if serverHost != "" {
-			if hostOnly, _, err := net.SplitHostPort(serverHost); err == nil {
-				serverHost = hostOnly
-			}
-			if gwOut, err := exec.Command("powershell", "-NoProfile", "-Command", "(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1).NextHop").Output(); err == nil {
-				gw := strings.TrimSpace(string(gwOut))
-				if gw != "" {
-					if ips, err := net.LookupIP(serverHost); err == nil {
+		_ = exec.Command("netsh", "interface", "ip", "set", "interface", ifName, "mtu="+strconv.Itoa(mtu)).Run()
+		time.Sleep(150 * time.Millisecond)
+
+		var bypassHosts []string
+		if gwOut, err := exec.Command("powershell", "-NoProfile", "-Command", "(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1).NextHop").Output(); err == nil {
+			gw := strings.TrimSpace(string(gwOut))
+			if gw != "" {
+				addBypass := func(targetIP, mask string) {
+					_ = exec.Command("route", "add", targetIP, "mask", mask, gw, "metric", "1").Run()
+					bypassHosts = append(bypassHosts, targetIP)
+				}
+				// Bypass VPS host + known TURN/signaling relays so Wintun never loops its own underlay
+				for _, cidr := range []struct{ net, mask string }{
+					{"185.228.50.0", "255.255.255.0"},
+					{"185.228.51.0", "255.255.255.0"},
+					{"213.79.64.138", "255.255.255.255"},
+				} {
+					addBypass(cidr.net, cidr.mask)
+				}
+				lookupList := []string{"api.dion.vc", "sockets-pool.dion.vc", "dion.vc", "jitsi.postgrespro.ru"}
+				if serverHost != "" {
+					if hostOnly, _, err := net.SplitHostPort(serverHost); err == nil {
+						serverHost = hostOnly
+					}
+					lookupList = append(lookupList, serverHost)
+				}
+				seen := map[string]bool{}
+				for _, h := range lookupList {
+					if ips, err := net.LookupIP(h); err == nil {
 						for _, ip := range ips {
 							if v4 := ip.To4(); v4 != nil {
-								_ = exec.Command("route", "add", v4.String(), "mask", "255.255.255.255", gw).Run()
+								sIP := v4.String()
+								if !seen[sIP] {
+									seen[sIP] = true
+									addBypass(sIP, "255.255.255.255")
+								}
 							}
 						}
 					}
 				}
 			}
 		}
-		// Split default route 0.0.0.0/1 and 128.0.0.0/1 through WrtcTun
-		_ = exec.Command("netsh", "interface", "ip", "set", "interface", ifName, "mtu="+strconv.Itoa(mtu)).Run()
-		_ = exec.Command("route", "add", "0.0.0.0", "mask", "128.0.0.0", "172.112.224.2", "metric", "5").Run()
-		_ = exec.Command("route", "add", "128.0.0.0", "mask", "128.0.0.0", "172.112.224.2", "metric", "5").Run()
+		// Clean any stale split default routes before adding fresh ones
+		_ = exec.Command("route", "delete", "0.0.0.0", "mask", "128.0.0.0").Run()
+		_ = exec.Command("route", "delete", "128.0.0.0", "mask", "128.0.0.0").Run()
+		if out, rErr := exec.Command("route", "add", "0.0.0.0", "mask", "128.0.0.0", "172.112.224.2", "metric", "5").CombinedOutput(); rErr != nil {
+			log.Printf("[TUN] route add 0.0.0.0/1 warn: %v (%s)", rErr, strings.TrimSpace(string(out)))
+		}
+		if out, rErr := exec.Command("route", "add", "128.0.0.0", "mask", "128.0.0.0", "172.112.224.2", "metric", "5").CombinedOutput(); rErr != nil {
+			log.Printf("[TUN] route add 128.0.0.0/1 warn: %v (%s)", rErr, strings.TrimSpace(string(out)))
+		}
+		onCloseFn = func() {
+			_ = exec.Command("route", "delete", "0.0.0.0", "mask", "128.0.0.0").Run()
+			_ = exec.Command("route", "delete", "128.0.0.0", "mask", "128.0.0.0").Run()
+			for _, ip := range bypassHosts {
+				_ = exec.Command("route", "delete", ip).Run()
+			}
+		}
 	} else if runtime.GOOS == "linux" {
 		ifName, _ := dev.Name()
 		if ifName == "" {
@@ -360,5 +403,6 @@ func OpenDesktopTun(ipStr, dnsStr string, mtu int, serverHost string) (TunIO, er
 		_ = exec.Command("ip", "route", "replace", "0.0.0.0/1", "dev", ifName).Run()
 		_ = exec.Command("ip", "route", "replace", "128.0.0.0/1", "dev", ifName).Run()
 	}
-	return WrapWGDevice(dev), nil
+	adapter := &wgTunAdapter{dev: dev, onClose: onCloseFn}
+	return adapter, nil
 }
