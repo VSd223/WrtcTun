@@ -203,6 +203,11 @@ struct WrtcTunPcApp {
     screenshot_path: Option<String>,
     screenshot_frames: u32,
     update_state: Arc<Mutex<updater::UpdateState>>,
+    upd_banner_dismissed: bool,
+    show_manual_add: bool,
+    manual_name: String,
+    manual_cfg: models::TunnelConfig,
+    ssh_key_pick: Arc<Mutex<Option<Result<String, String>>>>,
 }
 
 impl WrtcTunPcApp {
@@ -294,6 +299,11 @@ impl WrtcTunPcApp {
             screenshot_path: std::env::var("WRTCTUN_SCREENSHOT").ok(),
             screenshot_frames: 0,
             update_state,
+            upd_banner_dismissed: false,
+            show_manual_add: false,
+            manual_name: String::new(),
+            manual_cfg: models::TunnelConfig::default(),
+            ssh_key_pick: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -549,6 +559,20 @@ impl eframe::App for WrtcTunPcApp {
             }
         }
         self.sync_panel_from_tel();
+
+        let picked_key = self.ssh_key_pick.lock().ok().and_then(|mut g| g.take());
+        if let Some(res) = picked_key {
+            match res {
+                Ok(key_txt) => {
+                    self.state.server.ssh_key = key_txt;
+                    save_state(&self.state);
+                    self.show_notice("SSH-ключ загружен из файла");
+                }
+                Err(err) => {
+                    self.show_notice(format!("Ошибка чтения ключа: {err}"));
+                }
+            }
+        }
 
         let p = palette(self.state.theme);
         let tel = self.runner.telemetry.lock().map(|g| g.clone()).unwrap_or_default();
@@ -1229,6 +1253,31 @@ impl eframe::App for WrtcTunPcApp {
                                 ui.add_enabled(false, Self::accent_btn("Загрузка...", p.inner, p.muted, 130.0_f32));
                             }
                         });
+                    });
+            }
+        } else if !self.upd_banner_dismissed {
+            if let Some(ref info) = upd_snap.pending {
+                egui::Area::new(egui::Id::new("pc_update_banner"))
+                    .anchor(egui::Align2::RIGHT_TOP, Vec2::new(-18.0_f32, 54.0_f32))
+                    .show(ctx, |ui| {
+                        Frame::none()
+                            .fill(p.card)
+                            .stroke(Stroke::new(1.2_f32, p.accent))
+                            .rounding(Rounding::same(14.0_f32))
+                            .inner_margin(Margin::symmetric(14.0_f32, 10.0_f32))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new(format!("Доступна новая версия v{}", info.version)).size(12.5_f32).strong().color(p.text));
+                                    ui.add_space(6.0_f32);
+                                    if ui.add(Self::accent_btn("Обновить", p.accent, Color32::from_rgb(5, 16, 24), 96.0_f32)).clicked() {
+                                        self.runner.stop();
+                                        updater::download_and_install_async(info.clone(), Arc::clone(&self.update_state));
+                                    }
+                                    if ui.small_button("×").clicked() {
+                                        self.upd_banner_dismissed = true;
+                                    }
+                                });
+                            });
                     });
             }
         }
@@ -2044,9 +2093,102 @@ impl WrtcTunPcApp {
                     }
                     if ui.add(Self::accent_btn("Вставить текстом", p.inner, p.text, 128.0_f32)).clicked() {
                         self.show_import_box = !self.show_import_box;
+                        if self.show_import_box {
+                            self.show_manual_add = false;
+                        }
+                    }
+                    if ui.add(Self::accent_btn("+ Добавить вручную", p.inner, p.accent_bright, 148.0_f32)).clicked() {
+                        self.show_manual_add = !self.show_manual_add;
+                        if self.show_manual_add {
+                            self.show_import_box = false;
+                        }
                     }
                 });
             });
+
+            if self.show_manual_add {
+                Frame::none()
+                    .fill(p.inner)
+                    .stroke(Stroke::new(1.0_f32, p.accent.linear_multiply(0.55_f32)))
+                    .rounding(Rounding::same(12.0_f32))
+                    .inner_margin(Margin::same(12.0_f32))
+                    .show(ui, |ui| {
+                        ui.label(RichText::new("НОВЫЙ ПРОФИЛЬ ВРУЧНУЮ").size(11.5_f32).strong().color(p.accent_bright));
+                        let cw = ((ui.available_width() - 12.0_f32) / 2.0_f32).max(140.0_f32);
+                        ui.horizontal(|ui| {
+                            ui.allocate_ui(Vec2::new(cw, 54.0_f32), |ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(RichText::new("Название").size(11.0_f32).color(p.muted));
+                                    ui.add(egui::TextEdit::singleline(&mut self.manual_name).margin(Margin::symmetric(10.0_f32, 8.0_f32)).hint_text("Например: Мой VPS").desired_width(cw - 4.0_f32));
+                                });
+                            });
+                            ui.allocate_ui(Vec2::new(cw, 54.0_f32), |ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(RichText::new("Сервер (IP:порт или host)").size(11.0_f32).color(p.muted));
+                                    ui.add(egui::TextEdit::singleline(&mut self.manual_cfg.server_udp).margin(Margin::symmetric(10.0_f32, 8.0_f32)).hint_text("31.42.124.236:51821").desired_width(cw - 4.0_f32));
+                                });
+                            });
+                        });
+                        ui.horizontal(|ui| {
+                            ui.allocate_ui(Vec2::new(cw, 54.0_f32), |ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(RichText::new("Пароль туннеля").size(11.0_f32).color(p.muted));
+                                    ui.add(egui::TextEdit::singleline(&mut self.manual_cfg.password).margin(Margin::symmetric(10.0_f32, 8.0_f32)).desired_width(cw - 4.0_f32));
+                                });
+                            });
+                            ui.allocate_ui(Vec2::new(cw, 54.0_f32), |ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(RichText::new("Комната (для TURN можно пусто)").size(11.0_f32).color(p.muted));
+                                    ui.add(egui::TextEdit::singleline(&mut self.manual_cfg.room_url).margin(Margin::symmetric(10.0_f32, 8.0_f32)).hint_text("https://...").desired_width(cw - 4.0_f32));
+                                });
+                            });
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new("Протокол:").size(11.5_f32).color(p.muted));
+                            for (val, lbl) in [
+                                ("turn_direct", "TURN (DION)"),
+                                ("turn_postgres", "TURN (Jitsi)"),
+                                ("ws", "SFU (WS)"),
+                                ("media_video", "SFU (Video)"),
+                                ("tcp_direct", "TCP Direct"),
+                                ("auto", "Auto"),
+                            ] {
+                                let sel = self.manual_cfg.wrtc_mode == val;
+                                if ui.selectable_label(sel, RichText::new(lbl).size(11.5_f32).color(if sel { p.accent_bright } else { p.text })).clicked() {
+                                    self.manual_cfg.wrtc_mode = val.into();
+                                }
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(format!("Воркеры: {}", self.manual_cfg.workers)).size(11.5_f32).color(p.muted));
+                            let mut w = self.manual_cfg.workers as i32;
+                            if ui.add(egui::Slider::new(&mut w, 1..=36).show_value(false)).changed() {
+                                self.manual_cfg.workers = w as u32;
+                            }
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.add(Self::accent_btn("Создать профиль", p.ok, Color32::from_rgb(5, 16, 24), 140.0_f32)).clicked() {
+                                    let name = if self.manual_name.trim().is_empty() {
+                                        format!("Профиль {}", self.state.profiles.len() + 1)
+                                    } else {
+                                        self.manual_name.trim().to_string()
+                                    };
+                                    let id = format!("man_{}", self.state.profiles.len() + 1);
+                                    let cfg = self.manual_cfg.clone();
+                                    self.state.profiles.push(SavedProfile { id: id.clone(), name: name.clone(), config: cfg.clone() });
+                                    self.state.active_profile_id = id;
+                                    self.state.active_config = cfg;
+                                    self.manual_name.clear();
+                                    self.show_manual_add = false;
+                                    save_state(&self.state);
+                                    self.show_notice(format!("Профиль «{name}» создан"));
+                                }
+                                if ui.add(Self::accent_btn("Отмена", p.card, p.text, 84.0_f32)).clicked() {
+                                    self.show_manual_add = false;
+                                }
+                            });
+                        });
+                    });
+            }
 
             if self.show_import_box {
                 ui.add(egui::TextEdit::multiline(&mut self.import_text).margin(Margin::symmetric(12.0_f32, 10.0_f32)).hint_text("Вставьте JSON из 3x-UI веб-панели или wrtctun://...").desired_rows(4).desired_width(ui.available_width() - 4.0_f32));
@@ -2395,6 +2537,31 @@ impl WrtcTunPcApp {
 
         Self::card_frame(p).show(ui, |ui| {
             ui.label(RichText::new("УСТАНОВКА И УПРАВЛЕНИЕ СЕРВЕРОМ").size(12.0_f32).strong().color(p.accent_bright));
+            ui.label(RichText::new("Режим / сервис на сервере").size(11.0_f32).color(p.muted));
+            ui.horizontal_wrapped(|ui| {
+                for (mode_id, mode_lbl) in [
+                    ("all", "Всё сразу (DION + Jitsi + SFU)"),
+                    ("turn_direct", "TURN (DION :51821)"),
+                    ("turn_postgres", "TURN (Jitsi :51823)"),
+                    ("sfu", "SFU (Контур.Толк / Jitsi)"),
+                ] {
+                    let sel = self.state.server.server_mode == mode_id;
+                    let btn = egui::Button::new(
+                        RichText::new(mode_lbl)
+                            .size(11.5_f32)
+                            .strong()
+                            .color(if sel { Color32::from_rgb(5, 16, 24) } else { p.text }),
+                    )
+                    .fill(if sel { p.accent } else { p.inner })
+                    .stroke(Stroke::new(1.0_f32, if sel { p.accent } else { p.border }))
+                    .rounding(Rounding::same(9.0_f32));
+                    if ui.add(btn).clicked() {
+                        self.state.server.server_mode = mode_id.into();
+                        save_state(&self.state);
+                    }
+                }
+            });
+            ui.add_space(4.0_f32);
             let col_w = ((ui.available_width() - 12.0_f32) / 2.0_f32).max(140.0_f32);
             ui.horizontal(|ui| {
                 ui.allocate_ui(Vec2::new(col_w, 58.0_f32), |ui| {
@@ -2457,7 +2624,9 @@ impl WrtcTunPcApp {
                 });
                 ui.allocate_ui(Vec2::new(col_w, 58.0_f32), |ui| {
                     ui.vertical(|ui| {
-                        ui.label(RichText::new("Комнаты").size(11.0_f32).color(p.muted));
+                        let is_turn_only = self.state.server.server_mode == "turn_direct" || self.state.server.server_mode == "turn_postgres";
+                        let room_lbl = if is_turn_only { "Комнаты (для TURN не требуется)" } else { "Комнаты (для SFU)" };
+                        ui.label(RichText::new(room_lbl).size(11.0_f32).color(p.muted));
                         if ui.add(egui::TextEdit::singleline(&mut self.state.server.room_url).margin(Margin::symmetric(12.0_f32, 10.0_f32)).desired_width(col_w - 4.0_f32)).changed() {
                             save_state(&self.state);
                         }
@@ -2472,6 +2641,26 @@ impl WrtcTunPcApp {
                             self.state.server.ssh_key.clear();
                             save_state(&self.state);
                             self.show_notice("SSH-ключ очищен");
+                        }
+                        if ui.small_button("Выбрать файл...").clicked() {
+                            let sink = Arc::clone(&self.ssh_key_pick);
+                            std::thread::spawn(move || {
+                                use std::os::windows::process::CommandExt;
+                                let ps = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Выберите файл SSH-ключа'; $d.Filter = 'SSH Keys (*.pem;*.key;*.ppk;id_*)|*.pem;*.key;*.ppk;id_*|All files (*.*)|*.*'; if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.FileName) }";
+                                let out = std::process::Command::new("powershell")
+                                    .args(["-NoProfile", "-STA", "-Command", ps])
+                                    .creation_flags(0x08000000)
+                                    .output();
+                                if let Ok(o) = out {
+                                    let path = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                                    if !path.is_empty() {
+                                        let res = std::fs::read_to_string(&path).map_err(|e| e.to_string());
+                                        if let Ok(mut g) = sink.lock() {
+                                            *g = Some(res);
+                                        }
+                                    }
+                                }
+                            });
                         }
                         if ui.small_button("Вставить ключ из буфера").clicked() {
                             let clip = Self::read_clipboard_text();
@@ -2549,17 +2738,28 @@ impl WrtcTunPcApp {
             });
         }
 
-        if !tel.deploy_logs.is_empty() {
-            ui.add_space(2.0_f32);
-            Self::card_frame(p).show(ui, |ui| {
-                ui.label(RichText::new("ЛОГ УСТАНОВКИ").size(11.0_f32).strong().color(p.muted));
-                egui::ScrollArea::vertical().max_height(180.0_f32).stick_to_bottom(true).show(ui, |ui| {
-                    for l in &tel.deploy_logs {
-                        ui.label(RichText::new(l).monospace().size(11.0_f32).color(p.text));
+        ui.add_space(2.0_f32);
+        Self::card_frame(p).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("ЛОГ УСТАНОВКИ И СЕРВЕРА").size(11.0_f32).strong().color(p.muted));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if !tel.deploy_logs.is_empty() && ui.small_button("Скопировать лог").clicked() {
+                        let txt = tel.deploy_logs.join("\n");
+                        self.copy_to_clipboard(&txt, "Лог установки скопирован");
                     }
                 });
             });
-        }
+            egui::ScrollArea::vertical().max_height(210.0_f32).stick_to_bottom(true).show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                if tel.deploy_logs.is_empty() {
+                    ui.label(RichText::new("Логи появятся здесь после нажатия «Установить на VPS» или «Статус».").monospace().size(11.0_f32).color(p.muted));
+                } else {
+                    for l in &tel.deploy_logs {
+                        ui.label(RichText::new(l).monospace().size(11.0_f32).color(p.text));
+                    }
+                }
+            });
+        });
     }
 
     fn ui_settings(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, p: ThemePalette) {
