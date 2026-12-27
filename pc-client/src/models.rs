@@ -146,6 +146,7 @@ impl Default for ServerConfig {
 pub struct AppStatePersist {
     pub theme: AppTheme,
     pub nav_layout: NavLayout,
+    pub custom_window_frame: bool,
     pub active_config: TunnelConfig,
     pub profiles: Vec<SavedProfile>,
     pub active_profile_id: String,

@@ -210,6 +210,7 @@ struct WrtcTunPcApp {
     manual_cfg: models::TunnelConfig,
     ssh_key_pick: Arc<Mutex<Option<Result<String, String>>>>,
     win_corners_applied: bool,
+    initial_custom_frame: bool,
 }
 
 impl WrtcTunPcApp {
@@ -308,6 +309,7 @@ impl WrtcTunPcApp {
             manual_cfg: models::TunnelConfig::default(),
             ssh_key_pick: Arc::new(Mutex::new(None)),
             win_corners_applied: false,
+            initial_custom_frame: models::load_state().custom_window_frame,
         }
     }
 
@@ -685,32 +687,80 @@ impl eframe::App for WrtcTunPcApp {
             self.hist_rx.push_back(tel.rx_bps as f32 / 1024.0_f32);
         }
 
+        let custom_frame = self.initial_custom_frame;
         let is_max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
         if !self.win_corners_applied {
             self.win_corners_applied = true;
             #[cfg(windows)]
-            apply_win_titlebar_theme(p.topbar);
+            apply_win_titlebar_theme(p.topbar, custom_frame);
         }
 
         // Paint window shell
         let screen_rect = ctx.screen_rect();
-        ctx.layer_painter(egui::LayerId::background()).rect_filled(
+        let shell_round = if custom_frame && !is_max { Rounding::same(14.0_f32) } else { Rounding::ZERO };
+        ctx.layer_painter(egui::LayerId::background()).rect(
             screen_rect,
-            Rounding::ZERO,
+            shell_round,
             p.bg,
+            if custom_frame && !is_max { Stroke::new(1.0_f32, p.border) } else { Stroke::NONE },
         );
 
+        // Frameless window edge/corner resize handling (only when custom_window_frame is enabled)
+        if custom_frame && !is_max {
+            if let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) {
+                let m = 6.0_f32;
+                let left = (pos.x - screen_rect.left()).abs() <= m;
+                let right = (screen_rect.right() - pos.x).abs() <= m;
+                let top = (pos.y - screen_rect.top()).abs() <= m;
+                let bottom = (screen_rect.bottom() - pos.y).abs() <= m;
+                let resize_dir = match (left, right, top, bottom) {
+                    (true, _, true, _) => Some(egui::ResizeDirection::NorthWest),
+                    (_, true, true, _) => Some(egui::ResizeDirection::NorthEast),
+                    (true, _, _, true) => Some(egui::ResizeDirection::SouthWest),
+                    (_, true, _, true) => Some(egui::ResizeDirection::SouthEast),
+                    (true, _, _, _) => Some(egui::ResizeDirection::West),
+                    (_, true, _, _) => Some(egui::ResizeDirection::East),
+                    (_, _, true, _) => Some(egui::ResizeDirection::North),
+                    (_, _, _, true) => Some(egui::ResizeDirection::South),
+                    _ => None,
+                };
+                if let Some(dir) = resize_dir {
+                    let cur = match dir {
+                        egui::ResizeDirection::North | egui::ResizeDirection::South => egui::CursorIcon::ResizeVertical,
+                        egui::ResizeDirection::East | egui::ResizeDirection::West => egui::CursorIcon::ResizeHorizontal,
+                        egui::ResizeDirection::NorthWest | egui::ResizeDirection::SouthEast => egui::CursorIcon::ResizeNwSe,
+                        egui::ResizeDirection::NorthEast | egui::ResizeDirection::SouthWest => egui::CursorIcon::ResizeNeSw,
+                    };
+                    ctx.set_cursor_icon(cur);
+                    if ctx.input(|i| i.pointer.primary_pressed()) {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
+                    }
+                }
+            }
+        }
+
         // Top Header Bar
-        let mut theme_trigger_pos = Pos2::new(screen_rect.right() - 240.0_f32, 54.0_f32);
+        let top_round = if custom_frame && !is_max {
+            Rounding { nw: 14.0_f32, ne: 14.0_f32, sw: 0.0_f32, se: 0.0_f32 }
+        } else {
+            Rounding::ZERO
+        };
+        let mut theme_trigger_pos = Pos2::new(screen_rect.right() - if custom_frame { 420.0_f32 } else { 240.0_f32 }, 54.0_f32);
         egui::TopBottomPanel::top("top_bar")
             .frame(
                 Frame::none()
                     .fill(p.topbar)
-                    .rounding(Rounding::ZERO)
+                    .rounding(top_round)
                     .stroke(Stroke::new(1.0_f32, p.border))
                     .inner_margin(Margin::symmetric(16.0_f32, 10.0_f32)),
             )
             .show(ctx, |ui| {
+                if custom_frame {
+                    let drag_resp = ui.interact(ui.max_rect(), ui.id().with("win_drag"), egui::Sense::drag());
+                    if drag_resp.drag_started() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                    }
+                }
                 ui.horizontal(|ui| {
                     if let Some(tex) = &self.app_icon_tex {
                         let (r, _) = ui.allocate_exact_size(Vec2::splat(34.0_f32), egui::Sense::hover());
@@ -728,6 +778,33 @@ impl eframe::App for WrtcTunPcApp {
                     });
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if custom_frame {
+                            // Custom Close / Maximize / Minimize buttons
+                            let (c_r, c_resp) = ui.allocate_exact_size(Vec2::splat(28.0_f32), egui::Sense::click());
+                            let c_bg = if c_resp.hovered() { ROSE } else { p.inner };
+                            ui.painter().rect_filled(c_r, Rounding::same(8.0_f32), c_bg);
+                            let cc = c_r.center();
+                            let c_col = if c_resp.hovered() { Color32::WHITE } else { p.muted };
+                            ui.painter().line_segment([Pos2::new(cc.x - 4.0, cc.y - 4.0), Pos2::new(cc.x + 4.0, cc.y + 4.0)], Stroke::new(1.5_f32, c_col));
+                            ui.painter().line_segment([Pos2::new(cc.x + 4.0, cc.y - 4.0), Pos2::new(cc.x - 4.0, cc.y + 4.0)], Stroke::new(1.5_f32, c_col));
+                            if c_resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+                            if c_resp.clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
+
+                            let (m_r, m_resp) = ui.allocate_exact_size(Vec2::splat(28.0_f32), egui::Sense::click());
+                            ui.painter().rect_filled(m_r, Rounding::same(8.0_f32), if m_resp.hovered() { p.card } else { p.inner });
+                            ui.painter().rect_stroke(egui::Rect::from_center_size(m_r.center(), Vec2::splat(9.0_f32)), Rounding::same(1.5_f32), Stroke::new(1.4_f32, if m_resp.hovered() { p.text } else { p.muted }));
+                            if m_resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+                            if m_resp.clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_max)); }
+
+                            let (n_r, n_resp) = ui.allocate_exact_size(Vec2::splat(28.0_f32), egui::Sense::click());
+                            ui.painter().rect_filled(n_r, Rounding::same(8.0_f32), if n_resp.hovered() { p.card } else { p.inner });
+                            let nc = n_r.center();
+                            ui.painter().line_segment([Pos2::new(nc.x - 4.5, nc.y + 2.0), Pos2::new(nc.x + 4.5, nc.y + 2.0)], Stroke::new(1.6_f32, if n_resp.hovered() { p.text } else { p.muted }));
+                            if n_resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+                            if n_resp.clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)); }
+
+                            ui.add_space(6.0_f32);
+                        }
 
                         let (st_txt, st_col) = match &tel.status {
                             ConnStatus::Connected => ("Подключено", p.ok),
@@ -1019,8 +1096,8 @@ impl eframe::App for WrtcTunPcApp {
                         ui.painter().rect(
                             dock_rect,
                             Rounding::same(25.0_f32),
-                            Color32::from_rgba_unmultiplied(24, 28, 38, 240),
-                            Stroke::new(1.0_f32, p.border),
+                            Color32::from_rgba_unmultiplied(p.card.r(), p.card.g(), p.card.b(), 155),
+                            Stroke::new(1.0_f32, p.border.linear_multiply(0.75_f32)),
                         );
 
                         let pad = 6.0_f32;
@@ -2811,6 +2888,41 @@ impl WrtcTunPcApp {
                     self.show_notice("Включено боковое меню");
                 }
             });
+            ui.add_space(8.0_f32);
+            ui.label(RichText::new("РАМКА ОКНА (WINDOWS)").size(11.0_f32).strong().color(p.muted));
+            ui.columns(2, |cols| {
+                let nat_active = !self.state.custom_window_frame;
+                if cols[0]
+                    .add(Self::accent_btn(
+                        "Системная рамка (рекомендуется)",
+                        if nat_active { p.accent } else { p.inner },
+                        if nat_active { Color32::from_rgb(5, 16, 24) } else { p.text },
+                        cols[0].available_width(),
+                    ))
+                    .clicked()
+                    && !nat_active
+                {
+                    self.state.custom_window_frame = false;
+                    save_state(&self.state);
+                    self.show_notice("Системная рамка включена — перезапустите приложение");
+                }
+                let cus_active = self.state.custom_window_frame;
+                if cols[1]
+                    .add(Self::accent_btn(
+                        "Кастомная рамка (скруглённая)",
+                        if cus_active { p.accent } else { p.inner },
+                        if cus_active { Color32::from_rgb(5, 16, 24) } else { p.text },
+                        cols[1].available_width(),
+                    ))
+                    .clicked()
+                    && !cus_active
+                {
+                    self.state.custom_window_frame = true;
+                    save_state(&self.state);
+                    self.show_notice("Кастомная рамка включена — перезапустите приложение");
+                }
+            });
+            ui.label(RichText::new("Смена рамки окна применяется после перезапуска приложения.").size(10.5_f32).color(p.muted));
         });
 
         ui.add_space(2.0_f32);
@@ -2983,7 +3095,7 @@ impl WrtcTunPcApp {
 }
 
 #[cfg(windows)]
-fn apply_win_titlebar_theme(topbar: Color32) {
+fn apply_win_titlebar_theme(topbar: Color32, custom_frame: bool) {
     #[link(name = "user32")]
     extern "system" {
         fn GetActiveWindow() -> isize;
@@ -2999,10 +3111,15 @@ fn apply_win_titlebar_theme(topbar: Color32) {
             hwnd = GetForegroundWindow();
         }
         if hwnd != 0 {
-            let dark: u32 = 1; // DWMWA_USE_IMMERSIVE_DARK_MODE
-            let _ = DwmSetWindowAttribute(hwnd, 20, &dark as *const u32, 4);
-            let colorref: u32 = ((topbar.b() as u32) << 16) | ((topbar.g() as u32) << 8) | (topbar.r() as u32);
-            let _ = DwmSetWindowAttribute(hwnd, 35, &colorref as *const u32, 4); // DWMWA_CAPTION_COLOR
+            if custom_frame {
+                let pref: u32 = 2; // DWMWCP_ROUND
+                let _ = DwmSetWindowAttribute(hwnd, 33, &pref as *const u32, 4);
+            } else {
+                let dark: u32 = 1; // DWMWA_USE_IMMERSIVE_DARK_MODE
+                let _ = DwmSetWindowAttribute(hwnd, 20, &dark as *const u32, 4);
+                let colorref: u32 = ((topbar.b() as u32) << 16) | ((topbar.g() as u32) << 8) | (topbar.r() as u32);
+                let _ = DwmSetWindowAttribute(hwnd, 35, &colorref as *const u32, 4); // DWMWA_CAPTION_COLOR
+            }
         }
     }
 }
@@ -3033,12 +3150,13 @@ fn load_app_icon() -> Option<egui::IconData> {
 }
 
 fn main() -> eframe::Result<()> {
+    let custom_frame = models::load_state().custom_window_frame;
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([880.0_f32, 660.0_f32])
         .with_min_inner_size([620.0_f32, 460.0_f32])
         .with_resizable(true)
-        .with_decorations(true)
-        .with_transparent(false);
+        .with_decorations(!custom_frame)
+        .with_transparent(custom_frame);
     if let Some(icon) = load_app_icon() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
     }
