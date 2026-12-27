@@ -209,6 +209,7 @@ struct WrtcTunPcApp {
     manual_name: String,
     manual_cfg: models::TunnelConfig,
     ssh_key_pick: Arc<Mutex<Option<Result<String, String>>>>,
+    win_corners_applied: bool,
 }
 
 impl WrtcTunPcApp {
@@ -306,6 +307,7 @@ impl WrtcTunPcApp {
             manual_name: String::new(),
             manual_cfg: models::TunnelConfig::default(),
             ssh_key_pick: Arc::new(Mutex::new(None)),
+            win_corners_applied: false,
         }
     }
 
@@ -684,23 +686,57 @@ impl eframe::App for WrtcTunPcApp {
         }
 
         let is_max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-        let win_round = if is_max { Rounding::ZERO } else { Rounding::same(16.0_f32) };
+        if !self.win_corners_applied {
+            self.win_corners_applied = true;
+            #[cfg(windows)]
+            apply_win11_rounded_corners();
+        }
 
-        // Paint rounded window shell & border
+        // Paint window shell & subtle border
         let screen_rect = ctx.screen_rect();
         ctx.layer_painter(egui::LayerId::background()).rect(
             screen_rect,
-            win_round,
+            Rounding::ZERO,
             p.bg,
             if is_max { Stroke::NONE } else { Stroke::new(1.0_f32, p.border) },
         );
 
+        // Frameless window edge/corner resize handling
+        if !is_max {
+            if let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) {
+                let m = 6.0_f32;
+                let left = (pos.x - screen_rect.left()).abs() <= m;
+                let right = (screen_rect.right() - pos.x).abs() <= m;
+                let top = (pos.y - screen_rect.top()).abs() <= m;
+                let bottom = (screen_rect.bottom() - pos.y).abs() <= m;
+                let resize_dir = match (left, right, top, bottom) {
+                    (true, _, true, _) => Some(egui::ResizeDirection::NorthWest),
+                    (_, true, true, _) => Some(egui::ResizeDirection::NorthEast),
+                    (true, _, _, true) => Some(egui::ResizeDirection::SouthWest),
+                    (_, true, _, true) => Some(egui::ResizeDirection::SouthEast),
+                    (true, _, _, _) => Some(egui::ResizeDirection::West),
+                    (_, true, _, _) => Some(egui::ResizeDirection::East),
+                    (_, _, true, _) => Some(egui::ResizeDirection::North),
+                    (_, _, _, true) => Some(egui::ResizeDirection::South),
+                    _ => None,
+                };
+                if let Some(dir) = resize_dir {
+                    let cur = match dir {
+                        egui::ResizeDirection::North | egui::ResizeDirection::South => egui::CursorIcon::ResizeVertical,
+                        egui::ResizeDirection::East | egui::ResizeDirection::West => egui::CursorIcon::ResizeHorizontal,
+                        egui::ResizeDirection::NorthWest | egui::ResizeDirection::SouthEast => egui::CursorIcon::ResizeNwSe,
+                        egui::ResizeDirection::NorthEast | egui::ResizeDirection::SouthWest => egui::CursorIcon::ResizeNeSw,
+                    };
+                    ctx.set_cursor_icon(cur);
+                    if ctx.input(|i| i.pointer.primary_pressed()) {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
+                    }
+                }
+            }
+        }
+
         // Top Bar (Frameless draggable titlebar + custom Min/Max/Close buttons)
-        let top_round = if is_max {
-            Rounding::ZERO
-        } else {
-            Rounding { nw: 16.0_f32, ne: 16.0_f32, sw: 0.0_f32, se: 0.0_f32 }
-        };
+        let top_round = Rounding::ZERO;
         let mut theme_trigger_pos = Pos2::new(screen_rect.right() - 420.0_f32, 54.0_f32);
         egui::TopBottomPanel::top("top_bar")
             .frame(
@@ -908,11 +944,7 @@ impl eframe::App for WrtcTunPcApp {
                     Frame::none()
                         .fill(p.sidebar)
                         .stroke(Stroke::new(1.0_f32, p.border))
-                        .rounding(if is_max {
-                            Rounding::ZERO
-                        } else {
-                            Rounding { nw: 0.0_f32, ne: 0.0_f32, sw: 16.0_f32, se: 0.0_f32 }
-                        })
+                        .rounding(Rounding::ZERO)
                         .inner_margin(Margin::symmetric(12.0_f32, 16.0_f32)),
                 )
                 .show(ctx, |ui| {
@@ -1032,12 +1064,102 @@ impl eframe::App for WrtcTunPcApp {
                 });
         }
 
-        // Main Content with smooth tab transition slide-in (content scrolls cleanly behind the floating dock!)
+        // Bottom Dock placed in TopBottomPanel BEFORE CentralPanel so it NEVER covers bottom inputs on smaller screens
+        if self.state.nav_layout == NavLayout::BottomDock {
+            egui::TopBottomPanel::bottom("bottom_dock_bar")
+                .show_separator_line(false)
+                .frame(Frame::none().fill(Color32::TRANSPARENT).inner_margin(Margin::symmetric(12.0_f32, 8.0_f32)))
+                .show(ctx, |ui| {
+                    ui.vertical_centered(|ui| {
+                        let items = [
+                            (Tab::Tunnel, "Туннель"),
+                            (Tab::Profiles, "Профили"),
+                            (Tab::Server, "Сервер"),
+                            (Tab::Settings, "Настройки"),
+                            (Tab::Logs, "Логи"),
+                        ];
+                        let dock_w = (ui.available_width() - 8.0_f32).clamp(320.0_f32, 500.0_f32);
+                        let dock_h = 50.0_f32;
+                        let (dock_rect, _) = ui.allocate_exact_size(Vec2::new(dock_w, dock_h), egui::Sense::hover());
+                        ui.painter().rect(
+                            dock_rect,
+                            Rounding::same(25.0_f32),
+                            Color32::from_rgba_unmultiplied(24, 28, 38, 240),
+                            Stroke::new(1.0_f32, p.border),
+                        );
+
+                        let pad = 6.0_f32;
+                        let cell_w = (dock_w - pad * 2.0_f32) / items.len() as f32;
+                        let active_idx = items.iter().position(|(t, _)| *t == self.tab).unwrap_or(0);
+                        let mut cell_rects = Vec::with_capacity(items.len());
+                        for (i, (t, _)) in items.iter().enumerate() {
+                            let cr = egui::Rect::from_min_size(
+                                Pos2::new(dock_rect.left() + pad + i as f32 * cell_w, dock_rect.top() + pad),
+                                Vec2::new(cell_w, dock_h - pad * 2.0_f32),
+                            );
+                            cell_rects.push(cr);
+                            let resp = ui.interact(cr, ui.id().with(("dock_item", i)), egui::Sense::click());
+                            if resp.hovered() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if resp.clicked() && self.tab != *t {
+                                self.tab = *t;
+                                self.tab_changed_at = Instant::now();
+                                let dir = i > self.nav_cur;
+                                self.nav_cur = i;
+                                if dir {
+                                    self.nav_b.tune(640.0, 38.0);
+                                    self.nav_a.tune(150.0, 16.0);
+                                } else {
+                                    self.nav_a.tune(640.0, 38.0);
+                                    self.nav_b.tune(150.0, 16.0);
+                                }
+                            }
+                        }
+
+                        let tr = cell_rects[active_idx];
+                        self.nav_a.t = tr.left();
+                        self.nav_b.t = tr.right();
+                        if !self.nav_init {
+                            self.nav_a.x = self.nav_a.t;
+                            self.nav_b.x = self.nav_b.t;
+                            self.nav_cur = active_idx;
+                            self.nav_init = true;
+                        }
+                        let pill_r = egui::Rect::from_min_max(
+                            Pos2::new(self.nav_a.x.min(self.nav_b.x), tr.top()),
+                            Pos2::new(self.nav_a.x.max(self.nav_b.x), tr.bottom()),
+                        );
+                        ui.painter().rect(
+                            pill_r,
+                            Rounding::same(19.0_f32),
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 28),
+                            Stroke::NONE,
+                        );
+
+                        for (i, (t, lbl)) in items.iter().enumerate() {
+                            let cr = cell_rects[i];
+                            let active = self.tab == *t;
+                            let col = if active { Color32::WHITE } else { p.muted };
+                            Self::draw_nav_icon(ui.painter(), *t, Pos2::new(cr.left() + 18.0_f32, cr.center().y), col);
+                            ui.painter().text(
+                                Pos2::new(cr.left() + 31.0_f32, cr.center().y),
+                                egui::Align2::LEFT_CENTER,
+                                *lbl,
+                                FontId::proportional(11.5_f32),
+                                col,
+                            );
+                        }
+                    });
+                });
+        }
+
+        // Main Content with smooth tab transition slide-in
         let trans_t = (self.tab_changed_at.elapsed().as_secs_f32() / 0.22_f32).clamp(0.0_f32, 1.0_f32);
         let ease = 1.0_f32 - (1.0_f32 - trans_t).powi(3);
         let slide_top = (1.0_f32 - ease) * 14.0_f32;
         egui::CentralPanel::default()
-            .frame(Frame::none().fill(Color32::TRANSPARENT).inner_margin(Margin::symmetric(18.0_f32, 12.0_f32)))
+            .frame(Frame::none().fill(Color32::TRANSPARENT).inner_margin(Margin::symmetric(18.0_f32, 10.0_f32)))
             .show(ctx, |ui| {
                 if trans_t < 1.0_f32 {
                     ctx.request_repaint();
@@ -1051,100 +1173,9 @@ impl eframe::App for WrtcTunPcApp {
                         Tab::Settings => self.ui_settings(ctx, ui, p),
                         Tab::Logs => self.ui_logs(ui, p, &tel),
                     }
-                    if self.state.nav_layout == NavLayout::BottomDock {
-                        ui.add_space(78.0_f32);
-                    } else {
-                        ui.add_space(12.0_f32);
-                    }
+                    ui.add_space(10.0_f32);
                 });
             });
-
-        // Floating Translucent Rubber Dock over CentralPanel (so content & buttons scroll visibly beneath it without clipping!)
-        if self.state.nav_layout == NavLayout::BottomDock {
-            egui::Area::new(egui::Id::new("rubber_dock_floating"))
-                .anchor(egui::Align2::CENTER_BOTTOM, Vec2::new(0.0_f32, -14.0_f32))
-                .show(ctx, |ui| {
-                    let items = [
-                        (Tab::Tunnel, "Туннель"),
-                        (Tab::Profiles, "Профили"),
-                        (Tab::Server, "Сервер"),
-                        (Tab::Settings, "Настройки"),
-                        (Tab::Logs, "Логи"),
-                    ];
-                    let dock_w = 500.0_f32;
-                    let dock_h = 52.0_f32;
-                    let (dock_rect, _) = ui.allocate_exact_size(Vec2::new(dock_w, dock_h), egui::Sense::hover());
-                    ui.painter().rect(
-                        dock_rect,
-                        Rounding::same(26.0_f32),
-                        Color32::from_rgba_unmultiplied(24, 28, 38, 232),
-                        Stroke::NONE,
-                    );
-
-                    let pad = 6.0_f32;
-                    let cell_w = (dock_w - pad * 2.0_f32) / items.len() as f32;
-                    let active_idx = items.iter().position(|(t, _)| *t == self.tab).unwrap_or(0);
-                    let mut cell_rects = Vec::with_capacity(items.len());
-                    for (i, (t, _)) in items.iter().enumerate() {
-                        let cr = egui::Rect::from_min_size(
-                            Pos2::new(dock_rect.left() + pad + i as f32 * cell_w, dock_rect.top() + pad),
-                            Vec2::new(cell_w, dock_h - pad * 2.0_f32),
-                        );
-                        cell_rects.push(cr);
-                        let resp = ui.interact(cr, ui.id().with(("dock_item", i)), egui::Sense::click());
-                        if resp.hovered() {
-                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                        }
-                        if resp.clicked() && self.tab != *t {
-                            self.tab = *t;
-                            self.tab_changed_at = Instant::now();
-                            let dir = i > self.nav_cur;
-                            self.nav_cur = i;
-                            if dir {
-                                self.nav_b.tune(640.0, 38.0);
-                                self.nav_a.tune(150.0, 16.0);
-                            } else {
-                                self.nav_a.tune(640.0, 38.0);
-                                self.nav_b.tune(150.0, 16.0);
-                            }
-                        }
-                    }
-
-                    let tr = cell_rects[active_idx];
-                    self.nav_a.t = tr.left();
-                    self.nav_b.t = tr.right();
-                    if !self.nav_init {
-                        self.nav_a.x = self.nav_a.t;
-                        self.nav_b.x = self.nav_b.t;
-                        self.nav_cur = active_idx;
-                        self.nav_init = true;
-                    }
-                    let pill_r = egui::Rect::from_min_max(
-                        Pos2::new(self.nav_a.x.min(self.nav_b.x), tr.top()),
-                        Pos2::new(self.nav_a.x.max(self.nav_b.x), tr.bottom()),
-                    );
-                    ui.painter().rect(
-                        pill_r,
-                        Rounding::same(20.0_f32),
-                        Color32::from_rgba_unmultiplied(255, 255, 255, 28),
-                        Stroke::NONE,
-                    );
-
-                    for (i, (t, lbl)) in items.iter().enumerate() {
-                        let cr = cell_rects[i];
-                        let active = self.tab == *t;
-                        let col = if active { Color32::WHITE } else { p.muted };
-                        Self::draw_nav_icon(ui.painter(), *t, Pos2::new(cr.left() + 20.0_f32, cr.center().y), col);
-                        ui.painter().text(
-                            Pos2::new(cr.left() + 33.0_f32, cr.center().y),
-                            egui::Align2::LEFT_CENTER,
-                            *lbl,
-                            FontId::proportional(11.5_f32),
-                            col,
-                        );
-                    }
-                });
-        }
 
         // White animated bottom notice (matching Android AppNoticeOverlay)
         if let Some((msg, ts)) = &self.notice {
@@ -3016,6 +3047,29 @@ impl WrtcTunPcApp {
     }
 }
 
+#[cfg(windows)]
+fn apply_win11_rounded_corners() {
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetActiveWindow() -> isize;
+        fn GetForegroundWindow() -> isize;
+    }
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, dw_attribute: u32, pv_attribute: *const u32, cb_attribute: u32) -> i32;
+    }
+    unsafe {
+        let mut hwnd = GetActiveWindow();
+        if hwnd == 0 {
+            hwnd = GetForegroundWindow();
+        }
+        if hwnd != 0 {
+            let pref: u32 = 2; // DWMWCP_ROUND
+            let _ = DwmSetWindowAttribute(hwnd, 33, &pref as *const u32, 4);
+        }
+    }
+}
+
 fn load_app_icon() -> Option<egui::IconData> {
     let bytes = include_bytes!("../assets/icon.png");
     let img = image::load_from_memory(bytes).ok()?.into_rgba8();
@@ -3043,10 +3097,11 @@ fn load_app_icon() -> Option<egui::IconData> {
 
 fn main() -> eframe::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([920.0_f32, 720.0_f32])
-        .with_min_inner_size([720.0_f32, 580.0_f32])
+        .with_inner_size([880.0_f32, 660.0_f32])
+        .with_min_inner_size([620.0_f32, 460.0_f32])
+        .with_resizable(true)
         .with_decorations(false)
-        .with_transparent(true);
+        .with_transparent(false);
     if let Some(icon) = load_app_icon() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
     }
