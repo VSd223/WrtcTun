@@ -694,9 +694,10 @@ impl eframe::App for WrtcTunPcApp {
 
         // Paint window shell & subtle border
         let screen_rect = ctx.screen_rect();
+        let shell_round = if is_max { Rounding::ZERO } else { Rounding::same(14.0_f32) };
         ctx.layer_painter(egui::LayerId::background()).rect(
             screen_rect,
-            Rounding::ZERO,
+            shell_round,
             p.bg,
             if is_max { Stroke::NONE } else { Stroke::new(1.0_f32, p.border) },
         );
@@ -736,7 +737,11 @@ impl eframe::App for WrtcTunPcApp {
         }
 
         // Top Bar (Frameless draggable titlebar + custom Min/Max/Close buttons)
-        let top_round = Rounding::ZERO;
+        let top_round = if is_max {
+            Rounding::ZERO
+        } else {
+            Rounding { nw: 14.0_f32, ne: 14.0_f32, sw: 0.0_f32, se: 0.0_f32 }
+        };
         let mut theme_trigger_pos = Pos2::new(screen_rect.right() - 420.0_f32, 54.0_f32);
         egui::TopBottomPanel::top("top_bar")
             .frame(
@@ -3101,7 +3106,7 @@ fn main() -> eframe::Result<()> {
         .with_min_inner_size([620.0_f32, 460.0_f32])
         .with_resizable(true)
         .with_decorations(false)
-        .with_transparent(false);
+        .with_transparent(true);
     if let Some(icon) = load_app_icon() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
     }
