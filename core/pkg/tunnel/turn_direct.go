@@ -1649,6 +1649,10 @@ func RunTurnDirectClient(
 				var relayWg sync.WaitGroup
 				relayWg.Add(2)
 
+				var lastRxNs atomic.Int64
+				var lastDataTxNs atomic.Int64
+				lastRxNs.Store(time.Now().UnixNano())
+
 				// Downlink reader
 				go func(relay net.PacketConn) {
 					defer relayWg.Done()
@@ -1663,6 +1667,7 @@ func RunTurnDirectClient(
 						if err != nil || len(plain) == 0 {
 							continue
 						}
+						lastRxNs.Store(time.Now().UnixNano())
 						if pkts, uerr := proto.UnpackBatch(plain); uerr == nil {
 							for _, p := range pkts {
 								if len(p) > 0 {
@@ -1682,27 +1687,40 @@ func RunTurnDirectClient(
 				var lastTxNs atomic.Int64
 				lastTxNs.Store(time.Now().UnixNano())
 
-				// Keepalive sender (8s interval, skipped when real data was sent recently)
+				// Keepalive + zombie-relay watchdog (4s check, 8s KA, 12s dead-relay eviction under active TX)
 				go func(relay net.PacketConn) {
 					defer relayWg.Done()
-					sendKA := func() {
+					sendKA := func() bool {
 						// Comfort-noise sized Opus/RTP mimicry keepalive (0x01 + 32B padding)
 						kaBody := make([]byte, 33)
 						kaBody[0] = 0x01
 						if kaWire, err := sealRTPDirect(cipher, authResp.ClientTag, kaBody, uint16(seq.Add(1)), ssrc); err == nil {
-							_, _ = relay.WriteTo(kaWire, srvAddr)
+							if _, werr := relay.WriteTo(kaWire, srvAddr); werr != nil {
+								return false
+							}
 						}
+						return true
 					}
 					sendKA()
-					t := time.NewTicker(8 * time.Second)
+					t := time.NewTicker(4 * time.Second)
 					defer t.Stop()
 					for {
 						select {
 						case <-wCtx.Done():
 							return
 						case <-t.C:
-							if time.Now().UnixNano()-lastTxNs.Load() >= int64(5*time.Second) {
-								sendKA()
+							nowNs := time.Now().UnixNano()
+							dtx := lastDataTxNs.Load()
+							if dtx > 0 && nowNs-dtx < int64(10*time.Second) && nowNs-lastRxNs.Load() > int64(12*time.Second) {
+								log.Printf("[TURN-DIRECT] worker %d relay stale (no RX for 12s under active TX), reconnecting...", wIdx)
+								wCancel()
+								return
+							}
+							if nowNs-lastTxNs.Load() >= int64(8*time.Second) {
+								if !sendKA() {
+									wCancel()
+									return
+								}
 							}
 						}
 					}
@@ -1732,7 +1750,9 @@ func RunTurnDirectClient(
 						wCancel()
 						break
 					}
-					lastTxNs.Store(time.Now().UnixNano())
+					nowTx := time.Now().UnixNano()
+					lastTxNs.Store(nowTx)
+					lastDataTxNs.Store(nowTx)
 					stats.TxBytes.Add(totalRawBytes)
 					stats.TxPackets.Add(uint64(len(pkts)))
 					stats.Workers[wIdx].TxBytes.Add(totalRawBytes)
