@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"context"
+	crand "crypto/rand"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -169,9 +171,19 @@ func main() {
 			fmt.Printf("DEPLOY|error|%v\n", kErr)
 			os.Exit(1)
 		}
-		if *sshHost == "" || (*sshPass == "" && keyPEM == "") || *password == "" || (*srvMode != "turn_direct" && *srvMode != "turn_postgres" && *srvMode != "tcp_direct" && *roomURL == "") {
-			fmt.Println("DEPLOY|error|Заполните IP, SSH пароль или ключ, пароль туннеля (и комнату для SFU)")
+		if *sshHost == "" || (*sshPass == "" && keyPEM == "") {
+			fmt.Println("DEPLOY|error|Укажите IP сервера и SSH пароль или ключ")
 			os.Exit(1)
+		}
+		if !*deployPanel && *srvMode != "turn_direct" && *srvMode != "turn_postgres" && *srvMode != "tcp_direct" && *roomURL == "" {
+			fmt.Println("DEPLOY|error|Укажите ссылку на комнату для режима без панели")
+			os.Exit(1)
+		}
+		deployPass := *password
+		if deployPass == "" {
+			var pb [12]byte
+			_, _ = crand.Read(pb[:])
+			deployPass = hex.EncodeToString(pb[:])
 		}
 		err := deploy.DeployAndStart(ctx, deploy.DeployConfig{
 			Host:           *sshHost,
@@ -181,7 +193,7 @@ func main() {
 			PrivateKey:     keyPEM,
 			BinPath:        *srvBin,
 			RoomURL:        *roomURL,
-			TunnelPassword: *password,
+			TunnelPassword: deployPass,
 			Profile:        *profile,
 			ServerMode:     *srvMode,
 			DeployPanel:    *deployPanel,

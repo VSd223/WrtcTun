@@ -651,7 +651,21 @@ fun ServerTab(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Surface(
+                    color = Emerald.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Emerald.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        "✓ Авто-установка с панелью: все протоколы (DION, Jitsi, SFU/WS) поднимутся сами без ввода ссылок. Клиенты и подписки создаются внутри панели!",
+                        color = Emerald,
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
             }
+            if (!srvCfg.deployPanel) {
             Text("Какие режимы поднять на сервере:", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
@@ -796,6 +810,8 @@ fun ServerTab(
             Text("Сгенерировать случайный пароль (PSK)", fontSize = 12.sp)
         }
 
+        } // end if (!srvCfg.deployPanel)
+
         var showUninstallConfirm by remember { mutableStateOf(false) }
 
         AppSectionCard(
@@ -824,7 +840,17 @@ fun ServerTab(
             }
 
             Button(
-                onClick = { onDeploy(null) },
+                onClick = {
+                    if (srvCfg.deployPanel) {
+                        var upd = srvCfg.copy(serverMode = "all")
+                        if (upd.tunnelPassword.isBlank()) {
+                            val (_, genPass) = TunnelManager.generateRandomRoomAndPass()
+                            upd = upd.copy(tunnelPassword = genPass)
+                        }
+                        onChange(upd)
+                    }
+                    onDeploy(null)
+                },
                 enabled = !uiState.deployRunning,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -836,7 +862,9 @@ fun ServerTab(
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
                     Spacer(Modifier.width(8.dp))
                 }
-                val deployLabel = if (srvCfg.serverMode == "tcp_direct" || srvCfg.serverMode == "turn_direct" || roomItems.isEmpty()) {
+                val deployLabel = if (srvCfg.deployPanel) {
+                    "Установить панель и все протоколы"
+                } else if (srvCfg.serverMode == "tcp_direct" || srvCfg.serverMode == "turn_direct" || roomItems.isEmpty()) {
                     "Установить и запустить сервер"
                 } else {
                     "Установить выбранные (${selectedRooms.size}/${roomItems.size})"

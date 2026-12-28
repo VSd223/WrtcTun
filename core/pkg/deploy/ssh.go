@@ -132,7 +132,13 @@ func DeployAndStart(ctx context.Context, cfg DeployConfig, logFn func(string)) e
 	if strings.Contains(strings.ToLower(arch), "aarch64") || strings.Contains(strings.ToLower(arch), "arm64") {
 		srvArch = "arm64"
 	}
-	logFn("[3/6] Подготовка git/Go и сборка ядра под " + srvArch + " на сервере (15-40 сек)...")
+	logFn("[3/6] Скачивание готового ядра wrtctun-server-linux-" + srvArch + " с GitHub...")
+	fastDlCmd := fmt.Sprintf(`curl -fsSL --connect-timeout 10 --max-time 60 "https://github.com/VSd223/WrtcTun/releases/latest/download/wrtctun-server-linux-%s" -o /usr/local/bin/wrtctun-server.tmp && chmod +x /usr/local/bin/wrtctun-server.tmp && mv /usr/local/bin/wrtctun-server.tmp /usr/local/bin/wrtctun-server && echo FAST_OK`, srvArch)
+	fastOut, fastErr := runCmd(client, fastDlCmd, logFn)
+	if fastErr == nil && strings.Contains(fastOut, "FAST_OK") {
+		logFn("[3/6] Готовое ядро скачано с GitHub за секунду!")
+	} else {
+		logFn("[3/6] Готовый бинарник не скачался, собираем из исходников (" + srvArch + ")...")
 	buildCmd := fmt.Sprintf(`set -e
 export PATH="/usr/local/go/bin:$PATH"
 if ! command -v git >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1 || ! command -v tar >/dev/null 2>&1; then
@@ -165,7 +171,8 @@ echo BUILD_OK`, srvArch)
 	if buildErr != nil || !strings.Contains(buildOut, "BUILD_OK") {
 		return fmt.Errorf("сборка wrtctun-server на сервере не удалась: %v", buildErr)
 	}
-	logFn("[3/6] Ядро скомпилировано из исходников GitHub в /usr/local/bin/wrtctun-server")
+		logFn("[3/6] Ядро скомпилировано из исходников GitHub в /usr/local/bin/wrtctun-server")
+	}
 
 	logFn("[4/6] Настройка ip_forward=1 и iptables NAT (MASQUERADE)...")
 	natCmd := fmt.Sprintf(
