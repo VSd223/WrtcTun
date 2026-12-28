@@ -332,6 +332,34 @@ object TunnelManager {
         }.getOrDefault("")
     }
 
+
+    fun hasServerPasscode(context: Context): Boolean {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return !sp.getString("srv_lock_hash", "").isNullOrBlank()
+    }
+
+    private fun hashPasscode(pass: String): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        val digest = md.digest(("WrtcTunLock:" + pass).toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(digest, Base64.NO_WRAP)
+    }
+
+    fun verifyServerPasscode(context: Context, pass: String): Boolean {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stored = sp.getString("srv_lock_hash", "") ?: ""
+        if (stored.isBlank()) return true
+        return stored == hashPasscode(pass)
+    }
+
+    fun setServerPasscode(context: Context, newPass: String) {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (newPass.isBlank()) {
+            sp.edit().remove("srv_lock_hash").apply()
+        } else {
+            sp.edit().putString("srv_lock_hash", hashPasscode(newPass)).apply()
+        }
+    }
+
     fun loadSavedServers(context: Context): List<SavedServerEntry> {
         val rawStored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString("saved_servers_json", "") ?: ""

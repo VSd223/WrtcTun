@@ -207,6 +207,14 @@ fun ServerTab(
             }
         }
     }
+    var hasPasscode by remember { mutableStateOf(TunnelManager.hasServerPasscode(context)) }
+    var isServersUnlocked by remember { mutableStateOf(!TunnelManager.hasServerPasscode(context)) }
+    var lockInput by remember { mutableStateOf("") }
+    var lockErr by remember { mutableStateOf("") }
+    var showPasscodeDialog by remember { mutableStateOf(false) }
+    var newPasscodeInput by remember { mutableStateOf("") }
+    var serverSubTab by remember { mutableStateOf("list") } // list | install
+    var showAddChoiceDialog by remember { mutableStateOf(false) }
     var deletingServer by remember { mutableStateOf<SavedServerEntry?>(null) }
     var showAddPanelServer by remember { mutableStateOf(false) }
     var addSrvName by remember { mutableStateOf("") }
@@ -242,14 +250,107 @@ fun ServerTab(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = "Сервер VPS",
-            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(vertical = 4.dp),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Серверы VPS",
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            if (isServersUnlocked) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = {
+                            newPasscodeInput = ""
+                            showPasscodeDialog = true
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp),
+                    ) {
+                        Text(if (hasPasscode) "🔒 Пароль" else "🔓 Пароль", fontSize = 11.sp)
+                    }
+                    Button(
+                        onClick = { showAddChoiceDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp),
+                    ) {
+                        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Добавить хост", fontSize = 11.5.sp)
+                    }
+                }
+            }
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
 
+        if (!isServersUnlocked) {
+            AppSectionCard(
+                contentPadding = PaddingValues(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    "🔒 Доступ к серверам защищён",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                )
+                Text(
+                    "Введите специальный пароль, чтобы открыть список сохранённых VPS и настройки.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = lockInput,
+                    onValueChange = { lockInput = it; lockErr = "" },
+                    label = { Text("Специальный пароль") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (lockErr.isNotBlank()) {
+                    Text(lockErr, color = Rose, fontSize = 12.sp)
+                }
+                Button(
+                    onClick = {
+                        if (TunnelManager.verifyServerPasscode(context, lockInput)) {
+                            isServersUnlocked = true
+                            lockInput = ""
+                            lockErr = ""
+                        } else {
+                            lockErr = "Неверный пароль"
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text("Разблокировать", fontWeight = FontWeight.Bold)
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = serverSubTab == "list",
+                    onClick = { serverSubTab = "list" },
+                    label = { Text("Мои серверы (${savedServers.size})", fontSize = 12.sp) },
+                    modifier = Modifier.weight(1f),
+                )
+                FilterChip(
+                    selected = serverSubTab == "install",
+                    onClick = { serverSubTab = "install" },
+                    label = { Text("Установить / SSH", fontSize = 12.sp) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+        if (serverSubTab == "list") {
         AppSectionCard(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -261,30 +362,15 @@ fun ServerTab(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "Серверы и управление (${savedServers.size})",
+                        "Сохранённые VPS (${savedServers.size})",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        "Шифрование Keystore AES-256 • Нагрузка и клиенты без браузера",
+                        if (hasPasscode) "Защищено паролем и Keystore AES-256" else "Шифрование Keystore AES-256",
                         fontSize = 10.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-                OutlinedButton(
-                    onClick = {
-                        addSrvName = ""
-                        addSrvUrl = ""
-                        addSrvPass = ""
-                        showAddPanelServer = true
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(34.dp),
-                ) {
-                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Добавить", fontSize = 11.5.sp)
                 }
             }
             Row(
@@ -409,6 +495,17 @@ fun ServerTab(
                                         Text("Управлять", fontSize = 11.sp)
                                     }
                                 }
+                                OutlinedButton(
+                                    onClick = {
+                                        onChange(entry.config)
+                                        serverSubTab = "install"
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.height(30.dp).padding(end = 4.dp),
+                                ) {
+                                    Text("SSH", fontSize = 11.sp)
+                                }
                                 IconButton(
                                     onClick = { deletingServer = entry },
                                     modifier = Modifier.size(32.dp),
@@ -427,6 +524,9 @@ fun ServerTab(
             }
         }
 
+        } // end if (serverSubTab == "list")
+
+        if (serverSubTab == "install") {
         AppSectionCard(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1046,6 +1146,83 @@ fun ServerTab(
                 }
             }
         }
+        } // end if (serverSubTab == "install")
+        } // end if (!isServersUnlocked) else
+    }
+
+    if (showAddChoiceDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showAddChoiceDialog = false },
+            title = { Text("Добавить хост", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Выберите способ добавления сервера:", fontSize = 12.sp, color = TextMuted)
+                    Button(
+                        onClick = {
+                            showAddChoiceDialog = false
+                            addSrvName = ""
+                            addSrvUrl = ""
+                            addSrvPass = ""
+                            showAddPanelServer = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text("Добавить готовый VPS (по панели)", fontSize = 12.5.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showAddChoiceDialog = false
+                            serverSubTab = "install"
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text("Установить новый VPS (по SSH)", fontSize = 12.5.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                OutlinedButton(onClick = { showAddChoiceDialog = false }) { Text("Закрыть") }
+            },
+        )
+    }
+
+    if (showPasscodeDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showPasscodeDialog = false },
+            title = { Text("Пароль на раздел «Серверы»", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Задайте специальный пароль для защиты списка VPS. Оставьте поле пустым, чтобы убрать пароль.",
+                        fontSize = 12.sp,
+                        color = TextMuted,
+                    )
+                    OutlinedTextField(
+                        value = newPasscodeInput,
+                        onValueChange = { newPasscodeInput = it },
+                        label = { Text("Новый пароль (пусто = без пароля)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        TunnelManager.setServerPasscode(context, newPasscodeInput.trim())
+                        hasPasscode = TunnelManager.hasServerPasscode(context)
+                        showPasscodeDialog = false
+                        showAppNotice(if (hasPasscode) "Пароль на серверы установлен" else "Пароль снят")
+                    },
+                ) { Text("Сохранить") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showPasscodeDialog = false }) { Text("Отмена") }
+            },
+        )
     }
 
     val srvToDelete = deletingServer
