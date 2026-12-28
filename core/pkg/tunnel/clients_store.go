@@ -23,8 +23,10 @@ type ManagedClient struct {
 	LimitGB    float64 `json:"limit_gb"`
 	UsedBytes  uint64  `json:"used_bytes"`
 	ExpiryDays int     `json:"expiry_days"`
-	MaxDevices int     `json:"max_devices"`
-	SubHash    string  `json:"sub_hash"`
+	MaxDevices  int     `json:"max_devices"`
+	SubHash     string  `json:"sub_hash"`
+	ResetPeriod string  `json:"reset_period"`
+	NextResetAt int64   `json:"next_reset_at"`
 	ExpiresAt  int64   `json:"expires_at"`
 	Enabled    bool    `json:"enabled"`
 	CreatedAt  int64   `json:"created_at"`
@@ -115,7 +117,20 @@ func newSubHash() string {
 	return hex.EncodeToString(b[:])
 }
 
-func (s *ClientStore) Create(name, roomURL, mode string, workers int, limitGB float64, expiryDays int, maxDevices int) ManagedClient {
+func nextResetTimestamp(period string, now int64) int64 {
+	switch strings.ToLower(strings.TrimSpace(period)) {
+	case "daily":
+		return now + 86400
+	case "weekly":
+		return now + 7*86400
+	case "monthly":
+		return now + 30*86400
+	default:
+		return 0
+	}
+}
+
+func (s *ClientStore) Create(name, roomURL, mode string, workers int, limitGB float64, expiryDays int, expiresAt int64, maxDevices int, resetPeriod string) ManagedClient {
 	now := time.Now().Unix()
 	if workers < 1 {
 		workers = 4
@@ -126,21 +141,27 @@ func (s *ClientStore) Create(name, roomURL, mode string, workers int, limitGB fl
 	if mode == "" {
 		mode = "turn_direct"
 	}
-	var expAt int64
-	if expiryDays > 0 {
+	expAt := expiresAt
+	if expAt <= 0 && expiryDays > 0 {
 		expAt = now + int64(expiryDays)*86400
 	}
+	resetPeriod = strings.ToLower(strings.TrimSpace(resetPeriod))
+	if resetPeriod == "" {
+		resetPeriod = "never"
+	}
 	c := &ManagedClient{
-		ID:         newRandomClientID(),
-		Name:       name,
-		RoomURL:    roomURL,
-		Mode:       mode,
-		Workers:    workers,
-		LimitGB:    limitGB,
-		ExpiryDays: expiryDays,
-		MaxDevices: maxDevices,
-		SubHash:    newSubHash(),
-		ExpiresAt:  expAt,
+		ID:          newRandomClientID(),
+		Name:        name,
+		RoomURL:     roomURL,
+		Mode:        mode,
+		Workers:     workers,
+		LimitGB:     limitGB,
+		ExpiryDays:  expiryDays,
+		MaxDevices:  maxDevices,
+		SubHash:     newSubHash(),
+		ResetPeriod: resetPeriod,
+		NextResetAt: nextResetTimestamp(resetPeriod, now),
+		ExpiresAt:   expAt,
 		Enabled:    true,
 		CreatedAt:  now,
 	}
@@ -242,6 +263,14 @@ func (s *ClientStore) SyncFromPeers(peers []DirectPeerSnapshot) (kickTags []stri
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	dirty := false
+	for _, c := range s.clients {
+		if c.NextResetAt > 0 && now >= c.NextResetAt {
+			c.UsedBytes = 0
+			c.NextResetAt = nextResetTimestamp(c.ResetPeriod, now)
+			c.Status = c.computeStatus(now)
+			dirty = true
+		}
+	}
 	for _, p := range peers {
 		total := p.TxBytes + p.RxBytes
 		key := p.ClientID + "|" + p.Tag

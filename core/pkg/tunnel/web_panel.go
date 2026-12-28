@@ -457,8 +457,10 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			Mode       string  `json:"mode"`
 			Workers    int     `json:"workers"`
 			LimitGB    float64 `json:"limit_gb"`
-			ExpiryDays int     `json:"expiry_days"`
-			MaxDevices int     `json:"max_devices"`
+			ExpiryDays  int     `json:"expiry_days"`
+			ExpiresAt   int64   `json:"expires_at"`
+			MaxDevices  int     `json:"max_devices"`
+			ResetPeriod string  `json:"reset_period"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&req); err != nil {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
@@ -466,7 +468,7 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 		}
 		switch req.Action {
 		case "create":
-			c := clientStore.Create(req.Name, req.RoomURL, req.Mode, req.Workers, req.LimitGB, req.ExpiryDays, req.MaxDevices)
+			c := clientStore.Create(req.Name, req.RoomURL, req.Mode, req.Workers, req.LimitGB, req.ExpiryDays, req.ExpiresAt, req.MaxDevices, req.ResetPeriod)
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "client": c})
 		case "delete":
 			ok := clientStore.Delete(req.ID)
@@ -525,8 +527,8 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 		if req.Count < 1 {
 			req.Count = 1
 		}
-		if req.Count > 3 {
-			req.Count = 3
+		if req.Count > 10 {
+			req.Count = 10
 		}
 		gCtx, gCancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer gCancel()

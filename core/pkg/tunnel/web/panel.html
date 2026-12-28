@@ -88,7 +88,7 @@
   .mpane{display:none;gap:12px}.mpane.active{display:grid}
   .frow{display:grid;grid-template-columns:150px 1fr;gap:10px;align-items:center}
   .flab{font-size:12px;color:#cbd5e1;text-align:right}
-  input,select,textarea{background:#111620;color:var(--txt);border:1px solid #2d384d;border-radius:7px;padding:8px 10px;font-size:13px;width:100%;outline:none}
+  input,select,textarea{background:#111620;color:var(--txt);border:1px solid #2d384d;border-radius:7px;padding:8px 10px;font-size:13px;width:100%;outline:none;color-scheme:dark}
   input:focus,select:focus,textarea:focus{border-color:var(--blue)}
   textarea{min-height:84px;font-family:ui-monospace,monospace;font-size:12px}
   .logs{background:#0b0f17;border:1px solid var(--border);border-radius:8px;padding:12px;font-family:ui-monospace,monospace;font-size:11.5px;max-height:380px;overflow-y:auto;white-space:pre-wrap;color:#cbd5e1}
@@ -271,17 +271,37 @@
       <div class="frow"><div class="flab">Воркеры (потоки)</div><input id="cWorkers" type="number" value="4" min="1" max="36"></div>
     </div>
     <div id="mp-calls" class="mpane">
-      <div style="font-size:12px;color:var(--muted)">Для DION и Jitsi можно оставить пустым — клиент сгенерирует сам.</div>
+      <div style="font-size:12px;color:var(--muted)">Для DION и Jitsi можно оставить пустым — клиент сгенерирует сам, либо сгенерируйте сразу несколько ссылок в пул.</div>
       <textarea id="cRooms" placeholder="Ссылки на звонки (через запятую)..."></textarea>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn-flat" onclick="genCalls('dion')">Генерировать DION</button>
-        <button class="btn-flat" onclick="genCalls('jitsi')">Генерировать Jitsi</button>
-        <button class="btn-flat" onclick="genCalls('ktalk')">Генерировать Ktalk</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <span style="font-size:12px;color:var(--muted)">Кол-во:</span>
+        <input id="cGenCount" type="number" value="3" min="1" max="10" style="width:68px;padding:6px 8px">
+        <button class="btn-flat" onclick="genCalls('dion')">DION</button>
+        <button class="btn-flat" onclick="genCalls('jitsi')">Jitsi</button>
+        <button class="btn-flat" onclick="genCalls('ktalk')">Ktalk</button>
       </div>
     </div>
     <div id="mp-limits" class="mpane">
       <div class="frow"><div class="flab">Лимит трафика (ГБ)</div><input id="cLimit" type="number" value="50" min="0" step="0.5"></div>
-      <div class="frow"><div class="flab">Срок действия (дней)</div><input id="cDays" type="number" value="30" min="0"></div>
+      <div class="frow"><div class="flab">Сброс трафика</div>
+        <select id="cResetPeriod">
+          <option value="never">Никогда</option>
+          <option value="daily">Каждый день (24ч)</option>
+          <option value="weekly">Каждые 7 дней</option>
+          <option value="monthly">Каждый месяц (30д)</option>
+        </select>
+      </div>
+      <div class="frow"><div class="flab">Дата окончания</div>
+        <div style="display:grid;gap:6px">
+          <input id="cExpDate" type="datetime-local">
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn-flat" style="padding:4px 8px;font-size:11px" onclick="setExpDays(7)">+7д</button>
+            <button type="button" class="btn-flat" style="padding:4px 8px;font-size:11px" onclick="setExpDays(30)">+30д</button>
+            <button type="button" class="btn-flat" style="padding:4px 8px;font-size:11px" onclick="setExpDays(90)">+90д</button>
+            <button type="button" class="btn-flat" style="padding:4px 8px;font-size:11px" onclick="setExpDays(0)">Бессрочно</button>
+          </div>
+        </div>
+      </div>
       <div class="frow"><div class="flab">Макс. устройств (0=∞)</div><input id="cMaxDev" type="number" value="2" min="0" max="50"></div>
     </div>
     <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid var(--border)">
@@ -342,7 +362,8 @@ function switchMTab(id,btn){
   document.getElementById('mp-'+id).classList.add('active');
   btn.classList.add('active');
 }
-function openCreateModal(){ document.getElementById('createModal').style.display='grid'; }
+function setExpDays(d){ const el=document.getElementById('cExpDate'); if(!d){el.value='';return;} const dt=new Date(Date.now()+d*86400000); dt.setMinutes(dt.getMinutes()-dt.getTimezoneOffset()); el.value=dt.toISOString().slice(0,16); }
+function openCreateModal(){ setExpDays(30); document.getElementById('createModal').style.display='grid'; }
 function closeModal(id){ document.getElementById(id).style.display='none'; }
 function fmtB(b){if(b<1024)return b+' B';if(b<1048576)return (b/1024).toFixed(1)+' KB';if(b<1073741824)return (b/1048576).toFixed(2)+' MB';return (b/1073741824).toFixed(2)+' GB';}
 function fmtUptime(s){const d=Math.floor(s/86400),h=Math.floor((s%86400)/3600),m=Math.floor((s%3600)/60);return (d?d+'d ':'')+(h?h+'h ':'')+m+'m';}
@@ -440,14 +461,18 @@ function renderClients(){
   }).join(''):'<tr><td colspan="8" style="color:var(--muted)">Нет подключений</td></tr>';
 }
 async function genCalls(prov){
-  const el=document.getElementById('cRooms'); el.value='Генерация '+prov+'...';
-  const r=await fetch('api/gen_calls',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:prov,count:prov==='ktalk'?3:2})});
+  const el=document.getElementById('cRooms');
+  const cnt=Math.max(1,Math.min(10,+document.getElementById('cGenCount').value||3));
+  el.value='Генерация '+cnt+' шт. ('+prov+')...';
+  const r=await fetch('api/gen_calls',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:prov,count:cnt})});
   const j=await r.json();
   el.value=j.ok?(j.rooms||[]).join(', '):('Ошибка: '+(j.error||'не удалось'));
 }
 async function createClient(){
+  const dv=document.getElementById('cExpDate').value;
+  const expAt=dv?Math.floor(new Date(dv).getTime()/1000):0;
   const r=await fetch('api/clients',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-    action:'create',name:cName.value.trim(),mode:cMode.value,workers:+cWorkers.value||4,limit_gb:+cLimit.value||0,expiry_days:+cDays.value||0,max_devices:+cMaxDev.value||0,room_url:cRooms.value.trim()
+    action:'create',name:cName.value.trim(),mode:cMode.value,workers:+cWorkers.value||4,limit_gb:+cLimit.value||0,expires_at:expAt,reset_period:document.getElementById('cResetPeriod').value,max_devices:+cMaxDev.value||0,room_url:cRooms.value.trim()
   })});
   const j=await r.json();
   if(j.ok){closeModal('createModal');loadClients();showCfg(j.client.id);}

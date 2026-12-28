@@ -51,7 +51,7 @@ detect_arch() {
 detect_public_ip() {
   local ip=""
   for url in "https://api.ipify.org" "https://ifconfig.me/ip" "https://icanhazip.com"; do
-    ip=$(curl -sS -4 -m 5 "${url}" 2>/dev/null | tr -d '[:space:]' || true)
+    ip=$(curl -sS -4 -m 4 "${url}" 2>/dev/null | tr -d '[:space:]' || true)
     if [[ "${ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
       echo "${ip}"
       return 0
@@ -75,20 +75,20 @@ ensure_pkgs() {
     command -v "${cmd}" >/dev/null 2>&1 || missing+=("${cmd}")
   done
   if [[ ${#missing[@]} -gt 0 ]]; then
+    log_info "Устанавливаю недостающие пакеты: ${missing[*]}..."
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq >/dev/null 2>&1 || true
-    apt-get install -y -qq "${missing[@]}" >/dev/null 2>&1 || true
+    apt-get update -qq && apt-get install -y -qq "${missing[@]}" || true
   fi
 }
 
 cleanup_old_installation() {
-  log_info "Проверяю старую установку WrtcTun..."
+  log_info "[1/4] Очистка предыдущих сервисов WrtcTun..."
   for svc in wrtctun-server wrtctun webrtcvpn-node webrtcvpn; do
     if systemctl list-unit-files 2>/dev/null | grep -q "^${svc}\.service"; then
       systemctl stop "${svc}" 2>/dev/null || true
       systemctl disable "${svc}" 2>/dev/null || true
       rm -f "/etc/systemd/system/${svc}.service" "/lib/systemd/system/${svc}.service"
-      log_warn "Остановлен и удалён старый сервис: ${svc}.service"
+      log_warn "Удалён старый сервис: ${svc}.service"
     fi
   done
   if pgrep -x wrtctun-server >/dev/null 2>&1; then
@@ -98,14 +98,14 @@ cleanup_old_installation() {
   fi
   rm -f "${BIN_PATH}"
   systemctl daemon-reload 2>/dev/null || true
-  log_ok "Предыдущие сервисы очищены (база /etc/wrtctun/clients.json сохранена)."
+  log_ok "Готово (база /etc/wrtctun/clients.json сохранена)."
 }
 
 ensure_swap_if_low_ram() {
   local mem_mb
   mem_mb=$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo "2048")
   if [[ "${mem_mb}" -lt 1400 ]] && ! swapon --show | grep -q '/'; then
-    log_info "Мало RAM (${mem_mb} MB) — создаю временный swap 1 GB для стабильной сборки..."
+    log_info "Мало RAM (${mem_mb} MB) — создаю swap 1 GB..."
     fallocate -l 1G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none
     chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile >/dev/null || true
   fi
@@ -119,18 +119,18 @@ install_binary() {
   ensure_pkgs curl ca-certificates iptables iproute2
 
   local bin_url="${RELEASE_LATEST}/wrtctun-server-linux-${arch}"
-  log_info "Скачиваю готовое ядро wrtctun-server (${arch}) с GitHub Releases..."
-  if curl -fSL --connect-timeout 10 --max-time 60 --retry 2 "${bin_url}" -o "${BIN_PATH}.tmp" 2>/dev/null; then
+  log_info "[2/4] Скачиваю готовое ядро wrtctun-server (${arch}) с GitHub Releases..."
+  if curl -fL --progress-bar --connect-timeout 10 --max-time 60 --retry 2 "${bin_url}" -o "${BIN_PATH}.tmp"; then
     chmod +x "${BIN_PATH}.tmp"
-    if "${BIN_PATH}.tmp" -h >/dev/null 2>&1 || [[ -s "${BIN_PATH}.tmp" ]]; then
+    if [[ -s "${BIN_PATH}.tmp" ]]; then
       mv "${BIN_PATH}.tmp" "${BIN_PATH}"
-      log_ok "Ядро быстро установлено из релиза: ${BIN_PATH}"
+      log_ok "Ядро установлено за секунды: ${BIN_PATH}"
       return 0
     fi
     rm -f "${BIN_PATH}.tmp"
   fi
 
-  log_warn "Готовый бинарник недоступен, собираю из исходников GitHub (${arch})..."
+  log_warn "Готовый бинарник не скачался, собираю из исходников GitHub (${arch})..."
   ensure_pkgs git tar
   ensure_swap_if_low_ram
 
@@ -146,7 +146,7 @@ install_binary() {
   if [[ "${need_go}" == "1" ]]; then
     local go_ver="1.27.2"
     log_info "Устанавливаю Go ${go_ver} (${arch})..."
-    curl -fSL --connect-timeout 10 --max-time 120 --retry 2 "https://go.dev/dl/go${go_ver}.linux-${arch}.tar.gz" -o /tmp/go.tar.gz
+    curl -fL --progress-bar --connect-timeout 10 --max-time 120 --retry 2 "https://go.dev/dl/go${go_ver}.linux-${arch}.tar.gz" -o /tmp/go.tar.gz
     rm -rf /usr/local/go && tar -C /usr/local -xzf /tmp/go.tar.gz && rm -f /tmp/go.tar.gz
     export PATH="/usr/local/go/bin:${PATH}"
   fi
@@ -156,18 +156,18 @@ install_binary() {
   git clone --depth 1 "${REPO_GIT}" "${tmp_src}"
   (
     cd "${tmp_src}/core"
-    GOTOOLCHAIN=auto CGO_ENABLED=0 go build -ldflags="-s -w" -o "${BIN_PATH}.tmp" ./cmd/server
+    GOTOOLCHAIN=auto CGO_ENABLED=0 go build -v -ldflags="-s -w" -o "${BIN_PATH}.tmp" ./cmd/server
   )
   chmod +x "${BIN_PATH}.tmp"
   mv "${BIN_PATH}.tmp" "${BIN_PATH}"
   rm -rf "${tmp_src}"
-  log_ok "Ядро скомпилировано из исходников GitHub: ${BIN_PATH}"
+  log_ok "Ядро скомпилировано: ${BIN_PATH}"
 }
 
 configure_network() {
   local udp_ports_csv="$1"
   local tcp_ports_csv="$2"
-  log_info "Настраиваю IP forwarding, BBR, буферы, NAT и фаервол..."
+  log_info "[3/4] Настраиваю IP forwarding, BBR, буферы, NAT и фаервол..."
 
   cat >/etc/sysctl.d/99-wrtctun.conf <<EOF
 net.ipv4.ip_forward=1
@@ -209,15 +209,15 @@ EOF
       ufw allow "${p}/tcp" >/dev/null 2>&1 || true
     fi
   done
-  log_ok "Сеть, BBR и фаервол настроены (интерфейс: ${iface:-unknown})."
+  log_ok "Сеть, BBR и порты настроены (интерфейс: ${iface:-unknown})."
 }
 
 issue_tls_cert() {
   local domain="$1"
-  log_info "Устанавливаю certbot и выпускаю SSL-сертификат для ${domain}..."
+  log_info "Выпускаю SSL-сертификат Let's Encrypt для ${domain}..."
   ensure_pkgs certbot
   if ! command -v certbot >/dev/null 2>&1; then
-    log_warn "Не удалось установить certbot — панель будет работать по HTTP."
+    log_warn "Certbot не установлен — панель будет работать по HTTP."
     return 1
   fi
   iptables -C INPUT -p tcp --dport 80 -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport 80 -j ACCEPT
@@ -228,70 +228,59 @@ issue_tls_cert() {
     log_ok "SSL-сертификат выпущен: /etc/letsencrypt/live/${domain}/fullchain.pem"
     return 0
   fi
-  log_warn "Certbot не смог выпустить сертификат (проверьте DNS A-запись ${domain} -> IP сервера и порт 80). Панель запустится по HTTP."
+  log_warn "Certbot не смог выпустить сертификат (проверьте A-запись ${domain} -> IP сервера). Панель запустится по HTTP."
   return 1
 }
 
 echo ""
 echo -e "${CYAN}==================================================${NC}"
-echo -e "${CYAN}     WrtcTun Server — Быстрая установка (3x-UI)   ${NC}"
+echo -e "${CYAN}     WrtcTun Server — Быстрая установка (3X-UI)   ${NC}"
 echo -e "${CYAN}==================================================${NC}"
 echo ""
 
 cleanup_old_installation
 
-echo "Выберите метод работы сервера:"
-echo "  1) TURN Direct — DION (UDP :51821)          [звонки серверу НЕ нужны]"
-echo "  2) TURN Direct — Jitsi / PostgresPro (:51823) [звонки серверу НЕ нужны]"
-echo "  3) SFU — Контур.Толк / Jitsi SFU             [нужны ссылки на звонки]"
-echo "  4) Всё сразу (all: DION + Jitsi TURN + SFU)  [нужны ссылки для SFU]"
-echo ""
-
-MODE_CHOICE=""
-while true; do
-  prompt_read "Ваш выбор [1-4] (по умолчанию 1): " MODE_CHOICE "1"
-  case "${MODE_CHOICE}" in
-    1|2|3|4) break ;;
-    *) log_warn "Введите число от 1 до 4." ;;
-  esac
-done
-
-MODE=""
+MODE="all"
 DION_PORT="51821"
 JITSI_PORT="51823"
 ROOM_URLS=""
 UDP_PORTS_CSV=""
 TCP_PORTS_CSV=""
 
-case "${MODE_CHOICE}" in
-  1)
-    MODE="turn_direct"
-    prompt_read "UDP-порт для DION [51821]: " DION_PORT "51821"
-    UDP_PORTS_CSV="${DION_PORT}"
-    ;;
-  2)
-    MODE="turn_postgres"
-    prompt_read "UDP-порт для Jitsi / PostgresPro [51823]: " JITSI_PORT "51823"
-    UDP_PORTS_CSV="${JITSI_PORT}"
-    ;;
-  3)
-    MODE="sfu"
-    while [[ -z "${ROOM_URLS}" ]]; do
-      prompt_read "Введите ссылку(и) на звонок SFU (через запятую): " ROOM_URLS ""
-      [[ -z "${ROOM_URLS}" ]] && log_warn "Для режима SFU ссылка обязательна."
-    done
-    ;;
-  4)
-    MODE="all"
-    prompt_read "UDP-порт для DION [51821]: " DION_PORT "51821"
-    prompt_read "UDP-порт для Jitsi / PostgresPro [51823]: " JITSI_PORT "51823"
-    while [[ -z "${ROOM_URLS}" ]]; do
-      prompt_read "Введите ссылку(и) на звонок для SFU (через запятую): " ROOM_URLS ""
-      [[ -z "${ROOM_URLS}" ]] && log_warn "Для режима all ссылка для SFU обязательна."
-    done
-    UDP_PORTS_CSV="${DION_PORT},${JITSI_PORT}"
-    ;;
-esac
+ENABLE_PANEL="y"
+prompt_read "Включить веб-панель 3X-UI (включает все методы: DION + Jitsi + SFU)? [Y/n]: " ENABLE_PANEL "y"
+
+if [[ "${ENABLE_PANEL,,}" == "y" || "${ENABLE_PANEL,,}" == "yes" || -z "${ENABLE_PANEL}" ]]; then
+  ENABLE_PANEL="y"
+  MODE="all"
+  log_info "Выбрана установка с 3X-UI панелью — автоматически включаются DION (:51821) + Jitsi (:51823) + SFU."
+  prompt_read "UDP-порт для DION [51821]: " DION_PORT "51821"
+  prompt_read "UDP-порт для Jitsi / PostgresPro [51823]: " JITSI_PORT "51823"
+  prompt_read "Ссылки для SFU (необязательно, Enter — пропустить): " ROOM_URLS ""
+  UDP_PORTS_CSV="${DION_PORT},${JITSI_PORT}"
+else
+  ENABLE_PANEL="n"
+  echo ""
+  echo "Выберите метод работы сервера (без веб-панели):"
+  echo "  1) TURN Direct — DION (UDP :51821)"
+  echo "  2) TURN Direct — Jitsi / PostgresPro (:51823)"
+  echo "  3) SFU — Контур.Толк / Jitsi SFU"
+  echo "  4) Всё сразу (all: DION + Jitsi + SFU)"
+  MODE_CHOICE=""
+  while true; do
+    prompt_read "Ваш выбор [1-4] (по умолчанию 1): " MODE_CHOICE "1"
+    case "${MODE_CHOICE}" in
+      1|2|3|4) break ;;
+      *) log_warn "Введите число от 1 до 4." ;;
+    esac
+  done
+  case "${MODE_CHOICE}" in
+    1) MODE="turn_direct"; prompt_read "UDP-порт для DION [51821]: " DION_PORT "51821"; UDP_PORTS_CSV="${DION_PORT}" ;;
+    2) MODE="turn_postgres"; prompt_read "UDP-порт для Jitsi [51823]: " JITSI_PORT "51823"; UDP_PORTS_CSV="${JITSI_PORT}" ;;
+    3) MODE="sfu"; while [[ -z "${ROOM_URLS}" ]]; do prompt_read "Ссылки на звонок SFU: " ROOM_URLS ""; done ;;
+    4) MODE="all"; prompt_read "UDP-порт DION [51821]: " DION_PORT "51821"; prompt_read "UDP-порт Jitsi [51823]: " JITSI_PORT "51823"; prompt_read "Ссылки SFU (Enter — пропустить): " ROOM_URLS ""; UDP_PORTS_CSV="${DION_PORT},${JITSI_PORT}" ;;
+  esac
+fi
 
 PASS_INPUT=""
 prompt_read "Пароль туннеля (Enter — сгенерировать автоматически): " PASS_INPUT ""
@@ -299,10 +288,6 @@ if [[ -z "${PASS_INPUT}" ]]; then
   PASS_INPUT=$(gen_password)
   log_info "Сгенерирован пароль туннеля: ${PASS_INPUT}"
 fi
-
-echo ""
-ENABLE_PANEL="y"
-prompt_read "Включить веб-панель управления (3x-UI)? [Y/n]: " ENABLE_PANEL "y"
 
 PANEL_PORT="8088"
 PANEL_USER="admin"
@@ -313,8 +298,7 @@ WEB_CERT=""
 WEB_KEY=""
 USE_TLS="n"
 
-if [[ "${ENABLE_PANEL,,}" == "y" || "${ENABLE_PANEL,,}" == "yes" || -z "${ENABLE_PANEL}" ]]; then
-  ENABLE_PANEL="y"
+if [[ "${ENABLE_PANEL}" == "y" ]]; then
   prompt_read "Привязать домен и выпустить бесплатный SSL-сертификат (Let's Encrypt)? [y/N]: " USE_TLS "n"
   if [[ "${USE_TLS,,}" == "y" || "${USE_TLS,,}" == "yes" ]]; then
     prompt_read "Введите домен (A-запись на этот сервер): " PANEL_DOMAIN ""
@@ -334,13 +318,9 @@ if [[ "${ENABLE_PANEL,,}" == "y" || "${ENABLE_PANEL,,}" == "yes" || -z "${ENABLE
     log_info "Сгенерирован пароль панели: ${PANEL_PASS}"
   fi
   prompt_read "Секретный путь панели (Enter — wt_<случайный>): " PANEL_PATH ""
-  if [[ -z "${PANEL_PATH}" ]]; then
-    PANEL_PATH="wt_$(gen_hex8)"
-  fi
+  [[ -z "${PANEL_PATH}" ]] && PANEL_PATH="wt_$(gen_hex8)"
   PANEL_PATH="${PANEL_PATH#/}"
   TCP_PORTS_CSV="${PANEL_PORT}"
-else
-  ENABLE_PANEL="n"
 fi
 
 install_binary
@@ -361,7 +341,8 @@ elif [[ "${MODE}" == "turn_postgres" ]]; then
 elif [[ "${MODE}" == "sfu" ]]; then
   EXEC_ARGS="${EXEC_ARGS} -room ${ROOM_URLS}"
 elif [[ "${MODE}" == "all" ]]; then
-  EXEC_ARGS="${EXEC_ARGS} -udp-listen :${DION_PORT} -jitsi-udp-listen :${JITSI_PORT} -room ${ROOM_URLS}"
+  EXEC_ARGS="${EXEC_ARGS} -udp-listen :${DION_PORT} -jitsi-udp-listen :${JITSI_PORT}"
+  [[ -n "${ROOM_URLS}" ]] && EXEC_ARGS="${EXEC_ARGS} -room ${ROOM_URLS}"
 fi
 
 if [[ "${ENABLE_PANEL}" == "y" ]]; then
@@ -373,7 +354,7 @@ else
   EXEC_ARGS="${EXEC_ARGS} -web-listen \"\""
 fi
 
-log_info "Создаю systemd-сервис ${SERVICE_NAME}..."
+log_info "[4/4] Запускаю systemd-сервис ${SERVICE_NAME}..."
 cat >"${SERVICE_FILE}" <<EOF
 [Unit]
 Description=WrtcTun Server (${MODE})
@@ -414,7 +395,7 @@ fi
 
 if [[ "${ENABLE_PANEL}" == "y" ]]; then
   echo ""
-  echo -e "${CYAN}=== ВЕБ-ПАНЕЛЬ (3x-UI) ===${NC}"
+  echo -e "${CYAN}=== ВЕБ-ПАНЕЛЬ (3X-UI) ===${NC}"
   if [[ -n "${WEB_CERT}" && -n "${PANEL_DOMAIN}" ]]; then
     echo -e "URL (HTTPS): ${GREEN}https://${PANEL_DOMAIN}:${PANEL_PORT}/${PANEL_PATH}/${NC}"
   else
@@ -441,7 +422,7 @@ if [[ "${MODE}" == "turn_postgres" || "${MODE}" == "all" ]]; then
   echo ""
 fi
 
-if [[ "${MODE}" == "sfu" || "${MODE}" == "all" ]]; then
+if [[ -n "${ROOM_URLS}" ]]; then
   echo -e "${YELLOW}[SFU]${NC}"
   echo "{\"name\":\"SFU ${SERVER_IP}\",\"host\":\"${SERVER_IP}\",\"pass\":\"${PASS_INPUT}\",\"mode\":\"sfu\",\"workers\":4,\"room\":\"${ROOM_URLS}\"}"
   echo ""

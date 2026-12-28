@@ -46,8 +46,8 @@ func main() {
 	if *password == "" {
 		log.Fatal("[SERVER] -password is required")
 	}
-	if mode != "turn_direct" && mode != "turn_postgres" && mode != "tcp_direct" && *roomURL == "" {
-		log.Fatal("[SERVER] -room is required unless -mode=turn_direct|turn_postgres|tcp_direct")
+	if mode == "sfu" && *roomURL == "" {
+		log.Fatal("[SERVER] -room is required for -mode=sfu")
 	}
 
 	cfg := config.DirectProfile()
@@ -64,7 +64,7 @@ func main() {
 	}
 
 	var srvs []*tunnel.ServerEngine
-	if mode == "all" || mode == "sfu" {
+	if (mode == "all" && strings.TrimSpace(*roomURL) != "") || mode == "sfu" {
 		targets, tErr := config.ParseRoomURLs(*roomURL)
 		if tErr != nil {
 			log.Fatalf("[SERVER] invalid room url: %v", tErr)
