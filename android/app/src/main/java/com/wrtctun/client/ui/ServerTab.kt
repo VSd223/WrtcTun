@@ -223,7 +223,10 @@ fun ServerTab(
     var mgrDevWorkers by remember { mutableStateOf("4") }
     var mgrDevLimitGb by remember { mutableStateOf("50") }
     var mgrDevDays by remember { mutableStateOf("30") }
-    var mgrDevMaxDev by remember { mutableStateOf("2") }
+    var mgrDevMaxDev by remember { mutableStateOf("0") }
+        var mgrDomain by remember(managingServer?.id) { mutableStateOf(managingServer?.config?.panelDomain ?: "") }
+        var mgrTlsBusy by remember(managingServer?.id) { mutableStateOf(false) }
+        var mgrDeleteTarget by remember { mutableStateOf<TunnelManager.PanelDeviceItem?>(null) }
     var mgrDevReset by remember { mutableStateOf("never") }
     var mgrLogsDevice by remember { mutableStateOf<TunnelManager.PanelDeviceItem?>(null) }
     val mgrScope = rememberCoroutineScope()
@@ -535,6 +538,16 @@ fun ServerTab(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = WDTTColors.connected,
                     ),
+                )
+            }
+            if (srvCfg.deployPanel) {
+                OutlinedTextField(
+                    value = srvCfg.panelDomain,
+                    onValueChange = { onChange(srvCfg.copy(panelDomain = it)) },
+                    label = { Text("Домен панели (для SSL HTTPS, необяз.)") },
+                    placeholder = { Text("vpn.example.com") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             Text("Какие режимы поднять на сервере:", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
@@ -1259,6 +1272,18 @@ fun ServerTab(
                                     OutlinedTextField(value = mgrDevDays, onValueChange = { mgrDevDays = it }, label = { Text("Дней") }, singleLine = true, modifier = Modifier.weight(1f))
                                     OutlinedTextField(value = mgrDevMaxDev, onValueChange = { mgrDevMaxDev = it }, label = { Text("Устр.") }, singleLine = true, modifier = Modifier.weight(1f))
                                 }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    FilterChip(
+                                        selected = (mgrDevMaxDev.toIntOrNull() ?: 0) == 0,
+                                        onClick = { mgrDevMaxDev = "0" },
+                                        label = { Text("Устр: Безлимит", fontSize = 11.sp) },
+                                    )
+                                    FilterChip(
+                                        selected = (mgrDevLimitGb.toDoubleOrNull() ?: 0.0) == 0.0,
+                                        onClick = { mgrDevLimitGb = "0" },
+                                        label = { Text("ГБ: Безлимит", fontSize = 11.sp) },
+                                    )
+                                }
                                 Button(
                                     onClick = {
                                         mgrScope.launch {
@@ -1310,14 +1335,14 @@ fun ServerTab(
                                         color = if (dev.enabled && dev.status == "active") Emerald else Rose,
                                     )
                                 }
-                                val limTxt = if (dev.limitGb > 0) "${dev.limitGb} GB" else "∞"
-                                val devTxt = if (dev.maxDevices > 0) "${dev.maxDevices} устр." else "∞"
+                                val limTxt = if (dev.limitGb > 0) "${dev.limitGb} GB" else "Безлимит"
+                                val devTxt = if (dev.maxDevices > 0) "${dev.maxDevices} устр." else "Безлимит"
                                 Text(
                                     "${dev.mode} • ${dev.workers}w • ${formatBytes(dev.usedBytes)}/$limTxt • Макс: $devTxt",
                                     fontSize = 11.sp,
                                     color = TextMuted,
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
                                         "Подписка",
                                         fontSize = 11.sp,
@@ -1326,6 +1351,21 @@ fun ServerTab(
                                             val sub = "${pUrl.trimEnd('/')}/sub/${dev.subHash}"
                                             copyText(context, sub)
                                             showAppNotice("Подписка скопирована")
+                                        },
+                                    )
+                                    Text(
+                                        "JSON",
+                                        fontSize = 11.sp,
+                                        color = Emerald,
+                                        modifier = Modifier.clickable {
+                                            mgrScope.launch {
+                                                TunnelManager.fetchPanelClientConfig(pUrl, pPass, dev.id)
+                                                    .onSuccess { (_, jsonCfg) ->
+                                                        copyText(context, jsonCfg)
+                                                        showAppNotice("JSON-конфиг скопирован")
+                                                    }
+                                                    .onFailure { showAppNotice("Ошибка: ${it.message}") }
+                                            }
                                         },
                                     )
                                     Text(
@@ -1360,14 +1400,55 @@ fun ServerTab(
                                         "Удалить",
                                         fontSize = 11.sp,
                                         color = Rose,
-                                        modifier = Modifier.clickable {
-                                            mgrScope.launch {
-                                                TunnelManager.panelClientAction(pUrl, pPass, "delete", dev.id)
-                                                reloadMgr()
-                                            }
-                                        },
+                                        modifier = Modifier.clickable { mgrDeleteTarget = dev },
                                     )
                                 }
+                            }
+                        }
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, BorderDark),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Домен и SSL-сертификат (HTTPS)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            OutlinedTextField(
+                                value = mgrDomain,
+                                onValueChange = { mgrDomain = it },
+                                label = { Text("Домен панели") },
+                                placeholder = { Text("vpn.example.com") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Button(
+                                enabled = !mgrTlsBusy && mgrDomain.isNotBlank(),
+                                onClick = {
+                                    mgrTlsBusy = true
+                                    mgrScope.launch {
+                                        TunnelManager.issuePanelTls(pUrl, pPass, mgrDomain)
+                                            .onSuccess { newUrl ->
+                                                showAppNotice("SSL выпущен! Новый адрес: $newUrl")
+                                                val updatedEntry = srv.copy(config = srv.config.copy(panelUrl = newUrl, panelDomain = mgrDomain.trim()))
+                                                val updatedList = savedServers.map { if (it.id == srv.id) updatedEntry else it }
+                                                savedServers = updatedList
+                                                TunnelManager.saveSavedServers(context, updatedList)
+                                            }
+                                            .onFailure { err ->
+                                                if (srv.config.sshPass.isNotBlank() || srv.config.sshKey.isNotBlank()) {
+                                                    TunnelManager.serverIssueCert(context, srv.config, mgrDomain)
+                                                    showAppNotice("Запущен выпуск SSL по SSH...")
+                                                } else {
+                                                    showAppNotice("Ошибка SSL: ${err.message}")
+                                                }
+                                            }
+                                        mgrTlsBusy = false
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(if (mgrTlsBusy) "Выпуск SSL..." else "Выпустить SSL (Let's Encrypt)", fontSize = 12.sp)
                             }
                         }
                     }
@@ -1377,6 +1458,30 @@ fun ServerTab(
                 OutlinedButton(onClick = { managingServer = null }) { Text("Закрыть") }
             },
         )
+
+        mgrDeleteTarget?.let { delDev ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { mgrDeleteTarget = null },
+                title = { Text("Удалить «${delDev.name}»?", fontWeight = FontWeight.Bold) },
+                text = { Text("Ссылка подписки и статистика клиента будут удалены.") },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            mgrDeleteTarget = null
+                            mgrScope.launch {
+                                TunnelManager.panelClientAction(pUrl, pPass, "delete", delDev.id)
+                                reloadMgr()
+                                showAppNotice("Удалено: ${delDev.name}")
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Color.White),
+                    ) { Text("Удалить") }
+                },
+                dismissButton = {
+                    OutlinedButton(onClick = { mgrDeleteTarget = null }) { Text("Отмена") }
+                },
+            )
+        }
     }
 
     mgrLogsDevice?.let { dev ->

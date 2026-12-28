@@ -91,6 +91,7 @@ data class ServerDeployConfig(
     val panelPass: String = "",
     val panelUrl: String = "",
     val panelInstalled: Boolean = false,
+    val panelDomain: String = "",
 )
 
 data class SavedServerEntry(
@@ -262,6 +263,7 @@ object TunnelManager {
             panelPass = sp.getString("srv_panel_pass", "") ?: "",
             panelUrl = sp.getString("srv_panel_url", "") ?: "",
             panelInstalled = sp.getBoolean("srv_panel_installed", false),
+            panelDomain = sp.getString("srv_panel_domain", "") ?: "",
         )
     }
 
@@ -281,6 +283,7 @@ object TunnelManager {
             .putString("srv_panel_pass", cfg.panelPass)
             .putString("srv_panel_url", cfg.panelUrl)
             .putBoolean("srv_panel_installed", cfg.panelInstalled)
+            .putString("srv_panel_domain", cfg.panelDomain)
             .apply()
     }
 
@@ -545,6 +548,70 @@ object TunnelManager {
             val r = panelRequest(panelUrl, panelPass, "api/clients", "POST", payload.toString())
             if (!r.optBoolean("ok", false)) throw IllegalStateException(r.optString("error", "Ошибка"))
             Unit
+        }
+    }
+
+
+    suspend fun fetchPanelClientConfig(panelUrl: String, panelPass: String, id: String): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cfgReq = JSONObject().apply {
+                put("action", "config")
+                put("id", id)
+            }
+            val cfgResp = panelRequest(panelUrl, panelPass, "api/clients", "POST", cfgReq.toString())
+            if (!cfgResp.optBoolean("ok", false)) throw IllegalStateException(cfgResp.optString("error", "Ошибка"))
+            Pair(cfgResp.optString("sub_url", ""), cfgResp.optString("config", ""))
+        }
+    }
+
+    suspend fun issuePanelTls(panelUrl: String, panelPass: String, domain: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply { put("domain", domain.trim()) }
+            val r = panelRequest(panelUrl, panelPass, "api/panel_tls", "POST", payload.toString())
+            if (!r.optBoolean("ok", false)) throw IllegalStateException(r.optString("error", "Ошибка выпуска SSL"))
+            r.optString("url", "https://${domain.trim()}:8088")
+        }
+    }
+
+    fun serverIssueCert(context: Context, srvCfg: ServerDeployConfig, domain: String) {
+        if (_state.value.deployRunning) return
+        val dom = domain.trim()
+        if (dom.isBlank()) return
+        val updated = srvCfg.copy(panelDomain = dom)
+        saveServerConfig(context, updated)
+        val bin = File(context.applicationInfo.nativeLibraryDir, "libclient.so")
+        if (!bin.exists()) return
+        _state.update {
+            it.copy(
+                deployRunning = true,
+                deployStatus = "Выпуск SSL для $dom на ${srvCfg.sshHost}...",
+                deployLogs = emptyList(),
+            )
+        }
+        scope.launch {
+            try {
+                val cmd = mutableListOf(
+                    bin.absolutePath,
+                    "-mode", "srv-cert",
+                    "-ssh-host", srvCfg.sshHost.trim(),
+                    "-ssh-port", srvCfg.sshPort.trim().ifEmpty { "22" },
+                    "-ssh-user", srvCfg.sshUser.trim().ifEmpty { "root" },
+                    "-ssh-pass", srvCfg.sshPass,
+                    "-panel-domain", dom,
+                )
+                if (srvCfg.sshKey.isNotBlank()) {
+                    val keyFile = File(context.filesDir, "ssh_deploy_key.pem")
+                    keyFile.writeText(srvCfg.sshKey)
+                    cmd.add("-ssh-key")
+                    cmd.add(keyFile.absolutePath)
+                }
+                runDeployProcess(context, cmd)
+            } catch (e: Exception) {
+                addDeployLog("[ERR] ${e.message}")
+                _state.update { it.copy(deployStatus = "Ошибка: ${e.message}") }
+            } finally {
+                _state.update { it.copy(deployRunning = false) }
+            }
         }
     }
 
@@ -1038,6 +1105,10 @@ object TunnelManager {
                     "-srv-mode", srvCfg.serverMode,
                     "-panel=${srvCfg.deployPanel}",
                 )
+                if (srvCfg.deployPanel && srvCfg.panelDomain.isNotBlank()) {
+                    cmd.add("-panel-domain")
+                    cmd.add(srvCfg.panelDomain.trim())
+                }
                 if (srvCfg.sshKey.isNotBlank()) {
                     val keyFile = File(context.filesDir, "ssh_deploy_key.pem")
                     keyFile.writeText(srvCfg.sshKey)

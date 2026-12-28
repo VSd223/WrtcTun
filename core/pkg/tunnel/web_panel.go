@@ -403,6 +403,16 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			"stability_pct":    stabilityPct,
 			"vpn_paused":       (udpSrv != nil && udpSrv.IsPaused()) || (jitsiUdpSrv != nil && jitsiUdpSrv.IsPaused()),
 			"panel_user":       func() string { authMu.RLock(); defer authMu.RUnlock(); return panelUser }(),
+			"tls_enabled":      webCert != "" && webKey != "",
+			"panel_domain":     func() string {
+				if strings.Contains(webCert, "/letsencrypt/live/") {
+					parts := strings.Split(webCert, "/letsencrypt/live/")
+					if len(parts) > 1 {
+						return strings.Split(parts[1], "/")[0]
+					}
+				}
+				return ""
+			}(),
 			"profile":          profile,
 			"installed_rooms":  rooms,
 			"direct_udp":       snap,
@@ -470,6 +480,20 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 		case "create":
 			c := clientStore.Create(req.Name, req.RoomURL, req.Mode, req.Workers, req.LimitGB, req.ExpiryDays, req.ExpiresAt, req.MaxDevices, req.ResetPeriod)
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "client": c})
+		case "edit":
+			c, ok := clientStore.Update(req.ID, req.Name, req.RoomURL, req.Mode, req.Workers, req.LimitGB, req.ExpiresAt, req.MaxDevices, req.ResetPeriod)
+			if !ok {
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Устройство не найдено"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "client": c})
+		case "regen_hash":
+			hash, ok := clientStore.RegenerateSubHash(req.ID)
+			if !ok {
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Устройство не найдено"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "sub_hash": hash})
 		case "delete":
 			ok := clientStore.Delete(req.ID)
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": ok})
@@ -735,6 +759,91 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 		_, _ = fmt.Fprint(w, `{"ok":true}`)
 	})
 
+	mux.HandleFunc("/api/panel_tls", func(w http.ResponseWriter, r *http.Request) {
+		if !requireAuth(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var req struct {
+			Domain string `json:"domain"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&req); err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Неверный JSON"})
+			return
+		}
+		dom := strings.ToLower(strings.TrimSpace(req.Domain))
+		dom = strings.TrimPrefix(dom, "https://")
+		dom = strings.TrimPrefix(dom, "http://")
+		dom = strings.Split(dom, "/")[0]
+		dom = strings.Split(dom, ":")[0]
+		if dom == "" || !strings.Contains(dom, ".") {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Укажите корректный домен (например vpn.example.com)"})
+			return
+		}
+		for _, ch := range dom {
+			if !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-') {
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Недопустимые символы в домене"})
+				return
+			}
+		}
+		if runtime.GOOS != "linux" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Выпуск SSL (Certbot) работает только на Linux VPS"})
+			return
+		}
+		shCmd := fmt.Sprintf("if ! command -v certbot >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get update -qq && apt-get install -y -qq certbot; fi && certbot certonly --standalone --non-interactive --agree-tos --register-unsafely-without-email -d %s", dom)
+		out, err := exec.Command("sh", "-c", shCmd).CombinedOutput()
+		certFile := fmt.Sprintf("/etc/letsencrypt/live/%s/fullchain.pem", dom)
+		keyFile := fmt.Sprintf("/etc/letsencrypt/live/%s/privkey.pem", dom)
+		if err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": fmt.Sprintf("Certbot не смог выпустить сертификат (проверьте A-запись и порт 80): %v | %s", err, strings.TrimSpace(string(out)))})
+			return
+		}
+		if _, statErr := os.Stat(certFile); statErr != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Сертификат не найден после certbot"})
+			return
+		}
+		const unitPath = "/etc/systemd/system/wrtctun-server.service"
+		if raw, err := os.ReadFile(unitPath); err == nil {
+			lines := strings.Split(string(raw), "\n")
+			for i, ln := range lines {
+				if strings.HasPrefix(ln, "ExecStart=") {
+					// Remove existing -web-cert / -web-key if present
+					for _, fl := range []string{" -web-cert ", " -web-key "} {
+						if idx := strings.Index(ln, fl); idx > 0 {
+							rest := ln[idx+len(fl):]
+							if strings.HasPrefix(rest, "\"") {
+								if endQ := strings.Index(rest[1:], "\""); endQ >= 0 {
+									ln = ln[:idx] + rest[endQ+2:]
+								}
+							} else if sp := strings.Index(rest, " "); sp >= 0 {
+								ln = ln[:idx] + rest[sp:]
+							} else {
+								ln = ln[:idx]
+							}
+						}
+					}
+					lines[i] = fmt.Sprintf(`%s -web-cert %q -web-key %q`, strings.TrimSpace(ln), certFile, keyFile)
+				}
+			}
+			_ = os.WriteFile(unitPath, []byte(strings.Join(lines, "\n")), 0644)
+		}
+		prefix := ""
+		if basePath != "" {
+			prefix = "/" + basePath
+		}
+		httpsURL := fmt.Sprintf("https://%s:8088%s/", dom, prefix)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "domain": dom, "url": httpsURL})
+		go func() {
+			time.Sleep(500 * time.Millisecond)
+			_ = exec.Command("systemctl", "daemon-reload").Run()
+			_ = exec.Command("systemctl", "restart", "wrtctun-server").Run()
+		}()
+	})
+
 	mux.HandleFunc("/api/vpn_control", func(w http.ResponseWriter, r *http.Request) {
 		if !requireAuth(w, r) {
 			return
@@ -803,6 +912,7 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			maxDev = fmt.Sprintf("%d шт.", c.MaxDevices)
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
 		_, _ = fmt.Fprintf(w, `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WrtcTun — Подписка %s</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#090d16;color:#e6edf3;font-family:system-ui,sans-serif;padding:16px}.card{max-width:460px;width:100%%;background:#131a29;border:1px solid #26334d;border-radius:20px;padding:22px;display:grid;gap:14px;box-shadow:0 14px 38px rgba(0,0,0,.45)}.btn{display:block;text-align:center;text-decoration:none;padding:13px;border-radius:12px;font-weight:700;cursor:pointer;border:none;font-size:14px}.pri{background:linear-gradient(135deg,#06b6d4,#10b981);color:#04131a}.sec{background:#1e293b;color:#e6edf3;border:1px solid #334155}textarea{width:100%%;min-height:130px;background:#0a0f1a;color:#93c5fd;border:1px solid #26334d;border-radius:12px;padding:10px;font-family:monospace;font-size:12px}</style></head><body><div class="card"><h2 style="margin:0;color:#38bdf8">WrtcTun Подписка</h2><div><b>Устройство:</b> %s<br><b>Режим:</b> %s (%d ворк.)<br><b>Трафик:</b> %.2f MB / %s<br><b>Лимит устройств:</b> %s<br><b>Хэш:</b> <code>%s</code></div><a class="btn pri" href="%s">Открыть в WrtcTun</a><textarea id="c" readonly>%s</textarea><button class="btn sec" onclick="navigator.clipboard.writeText(c.value);this.textContent='Скопировано!'">Скопировать JSON-конфиг</button></div></body></html>`,
 			html.EscapeString(c.Name), html.EscapeString(c.Name), html.EscapeString(c.Mode), c.Workers,
 			float64(c.UsedBytes)/(1024*1024), lim, maxDev, html.EscapeString(c.SubHash),

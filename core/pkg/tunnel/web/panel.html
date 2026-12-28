@@ -29,13 +29,13 @@
   .state-pill{display:inline-flex;align-items:center;gap:7px;background:#101622;border:1px solid var(--border);padding:5px 11px;border-radius:99px;font-size:12px;font-weight:600}
   .dot{width:8px;height:8px;border-radius:50%;background:var(--green);animation:pulse 2s infinite}
   .sb-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  .btn-flat{background:#1c2434;color:var(--txt);border:1px solid var(--border);border-radius:7px;padding:6px 11px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:.15s}
+  .btn-flat{background:#1c2434;color:var(--txt);border:1px solid var(--border);border-radius:7px;padding:6px 11px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:.15s}
   .btn-flat:hover{border-color:#3b4b68;background:#222c40}
-  .btn-pri{background:var(--blue);color:#fff;border:none;border-radius:7px;padding:7px 13px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:.15s}
+  .btn-pri{background:var(--blue);color:#fff;border:none;border-radius:7px;padding:7px 13px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:.15s}
   .btn-pri:hover{background:var(--blue2)}
-  .btn-danger{background:rgba(239,68,68,.15);color:#f87171;border:1px solid rgba(239,68,68,.35);border-radius:7px;padding:6px 11px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
-  .btn-ok{background:rgba(16,185,129,.16);color:#34d399;border:1px solid rgba(16,185,129,.35);border-radius:7px;padding:6px 11px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
-  .btn-icon{background:transparent;color:var(--muted);border:1px solid transparent;border-radius:6px;padding:5px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+  .btn-danger{background:rgba(239,68,68,.15);color:#f87171;border:1px solid rgba(239,68,68,.35);border-radius:7px;padding:6px 11px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+  .btn-ok{background:rgba(16,185,129,.16);color:#34d399;border:1px solid rgba(16,185,129,.35);border-radius:7px;padding:6px 11px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+  .btn-icon{background:transparent;color:var(--muted);border:1px solid transparent;border-radius:6px;padding:6px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-width:28px;min-height:28px}
   .btn-icon:hover{background:#222c40;color:#fff}
 
   .kpi-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
@@ -59,8 +59,11 @@
   .mini-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 16px;display:grid;gap:8px}
   .mini-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 
+  .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .toolbar input,.toolbar select{width:auto;min-width:140px;padding:6px 10px;font-size:12.5px}
+
   .tbl-wrap{overflow-x:auto}
-  table{width:100%;border-collapse:collapse;font-size:12.5px;min-width:780px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;min-width:860px}
   th,td{text-align:left;padding:11px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
   th{color:var(--muted);font-weight:600;font-size:11px;background:#151b28}
   tr:hover td{background:rgba(255,255,255,.02)}
@@ -70,6 +73,7 @@
   .t-green{background:rgba(16,185,129,.18);color:#34d399;border:1px solid rgba(16,185,129,.35)}
   .t-purple{background:rgba(124,58,237,.22);color:#c4b5fd;border:1px solid rgba(124,58,237,.4)}
   .t-red{background:rgba(239,68,68,.18);color:#f87171;border:1px solid rgba(239,68,68,.35)}
+  .t-amber{background:rgba(245,158,11,.18);color:#fbbf24;border:1px solid rgba(245,158,11,.35)}
   .t-gray{background:#1e2636;color:#cbd5e1;border:1px solid #2e3a52}
 
   .switch{position:relative;display:inline-block;width:36px;height:20px;cursor:pointer}
@@ -81,26 +85,55 @@
 
   .tab{display:none;gap:14px}.tab.active{display:grid;animation:fadeUp .2s ease}
   .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.68);backdrop-filter:blur(3px);display:none;place-items:center;padding:12px;z-index:99}
-  .modal{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px 20px;max-width:560px;width:100%;max-height:92vh;overflow-y:auto;display:grid;gap:14px;box-shadow:0 20px 50px rgba(0,0,0,.55)}
-  .mtabs{display:flex;gap:16px;border-bottom:1px solid var(--border);margin-bottom:4px}
-  .mtab{background:transparent;border:none;color:var(--muted);padding:8px 2px;font-size:13px;font-weight:600;cursor:pointer;border-bottom:2px solid transparent}
+  .modal{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px 20px;max-width:580px;width:100%;max-height:92vh;overflow-y:auto;display:grid;gap:14px;box-shadow:0 20px 50px rgba(0,0,0,.55)}
+  .mtabs{display:flex;gap:14px;border-bottom:1px solid var(--border);margin-bottom:4px;overflow-x:auto}
+  .mtab{background:transparent;border:none;color:var(--muted);padding:8px 2px;font-size:13px;font-weight:600;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
   .mtab.active{color:var(--blue2);border-bottom-color:var(--blue2)}
   .mpane{display:none;gap:12px}.mpane.active{display:grid}
-  .frow{display:grid;grid-template-columns:150px 1fr;gap:10px;align-items:center}
+  .frow{display:grid;grid-template-columns:155px 1fr;gap:10px;align-items:center}
   .flab{font-size:12px;color:#cbd5e1;text-align:right}
   input,select,textarea{background:#111620;color:var(--txt);border:1px solid #2d384d;border-radius:7px;padding:8px 10px;font-size:13px;width:100%;outline:none;color-scheme:dark}
   input:focus,select:focus,textarea:focus{border-color:var(--blue)}
   textarea{min-height:84px;font-family:ui-monospace,monospace;font-size:12px}
   .logs{background:#0b0f17;border:1px solid var(--border);border-radius:8px;padding:12px;font-family:ui-monospace,monospace;font-size:11.5px;max-height:380px;overflow-y:auto;white-space:pre-wrap;color:#cbd5e1}
   code{font-family:ui-monospace,monospace;color:#93c5fd;font-size:12px}
+  .pbar{height:8px;background:#0f172a;border-radius:99px;overflow:hidden;border:1px solid var(--border)}
+  .pbar>div{height:100%;background:linear-gradient(90deg,var(--blue),var(--green));transition:width .35s ease}
+  .stat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+  .stat-box{background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:10px 12px}
+  .toast{position:fixed;right:18px;bottom:18px;background:#0f172a;color:#f8fafc;border:1px solid #334155;padding:10px 14px;border-radius:9px;font-size:12.5px;font-weight:600;box-shadow:0 12px 30px rgba(0,0,0,.45);z-index:200;display:none;animation:fadeUp .18s ease}
 
   @media(max-width:1024px){.kpi-row{grid-template-columns:repeat(2,1fr)}.dash-mid,.dash-bot{grid-template-columns:1fr}}
   @media(max-width:820px){
     .layout{flex-direction:column}
-    .sidebar{width:100%;height:auto;position:sticky;top:0}
-    .navlist{flex-direction:row;overflow-x:auto;padding:8px}
+    .sidebar{width:100%;height:auto;position:sticky;top:0;border-right:none;border-bottom:1px solid var(--border)}
+    .brand{padding:10px 14px}
+    .navlist{flex-direction:row;overflow-x:auto;padding:6px 8px;gap:6px}
+    .navbtn{width:auto;padding:8px 11px;font-size:12.5px}
     .side-foot{display:none}
+    .main{padding:12px}
+    .status-bar{padding:10px 12px}
+    .sb-actions{width:100%}
+    .sb-actions button{flex:1 1 auto;min-height:38px}
     .frow{grid-template-columns:1fr}.flab{text-align:left}
+    input,select,textarea{font-size:16px;min-height:40px}
+    .btn-flat,.btn-pri,.btn-danger,.btn-ok{min-height:38px}
+    .toolbar{width:100%}
+    .toolbar input,.toolbar select,.toolbar button{flex:1 1 100%;width:100%}
+    .chart-foot{grid-template-columns:1fr;gap:8px}
+    .stat-grid{grid-template-columns:1fr}
+    .toast{left:12px;right:12px;bottom:12px;text-align:center}
+
+    /* Mobile card layout for clients table on Android browsers */
+    #clientsTable{min-width:0}
+    #clientsTable thead{display:none}
+    #clientsTable tbody{display:grid;gap:10px}
+    #clientsTable tr{display:grid;gap:8px;background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:12px}
+    #clientsTable td{display:flex;justify-content:space-between;align-items:center;border:none;padding:2px 0;gap:8px;flex-wrap:wrap}
+    #clientsTable td::before{content:attr(data-label);font-size:11px;color:var(--muted);font-weight:600}
+    #clientsTable td.c-actions{justify-content:flex-start;padding-top:6px;border-top:1px solid var(--border);order:10}
+    #clientsTable td.c-actions::before{display:none}
+    #clientsTable td.c-actions .btn-icon{min-width:36px;min-height:36px;background:#1a2232;border-color:var(--border)}
   }
 </style>
 </head>
@@ -190,21 +223,34 @@
       <div class="card">
         <div class="card-h">
           <div class="card-t">Подключения и подписки пользователей</div>
-          <div style="display:flex;gap:8px;align-items:center">
-            <input id="searchBox" placeholder="Поиск..." oninput="renderClients()" style="width:200px;padding:6px 10px">
-            <button class="btn-pri" onclick="openCreateModal()">+ Добавить подключение</button>
+          <div class="toolbar">
+            <input id="searchBox" placeholder="Поиск (имя, хэш, протокол)..." oninput="renderClients()">
+            <select id="statusFilter" onchange="renderClients()">
+              <option value="all">Все статусы</option>
+              <option value="active">Активные</option>
+              <option value="limit_reached">Лимит ГБ</option>
+              <option value="expired">Истекшие</option>
+              <option value="disabled">Отключённые</option>
+            </select>
+            <select id="sortBy" onchange="renderClients()">
+              <option value="created_desc">Новые сверху</option>
+              <option value="traffic_desc">По трафику ↓</option>
+              <option value="name_asc">По имени А–Я</option>
+              <option value="expiry_asc">Срок истечения ↑</option>
+            </select>
+            <button class="btn-pri" onclick="openCreateModal()">+ Добавить</button>
           </div>
         </div>
         <div class="tbl-wrap">
-          <table>
+          <table id="clientsTable">
             <thead>
               <tr>
                 <th>Меню</th>
-                <th>Включить</th>
+                <th>Вкл</th>
                 <th>Примечание / Хэш</th>
                 <th>Порт</th>
                 <th>Протокол</th>
-                <th>Устройства / Лимит</th>
+                <th>Устройства / Статус</th>
                 <th>Трафик</th>
                 <th>Срок</th>
               </tr>
@@ -225,17 +271,30 @@
 
     <!-- SYSTEM -->
     <section id="tab-system" class="tab">
-      <div class="card" style="display:grid;gap:12px;max-width:620px">
+      <div class="card" style="display:grid;gap:12px;max-width:640px">
         <div class="card-t">Безопасность панели</div>
         <div class="frow"><div class="flab">Новый логин</div><input id="newPanelUser" placeholder="admin"></div>
         <div class="frow"><div class="flab">Новый пароль</div><input id="newPanelPass" type="password" placeholder="Новый пароль"></div>
-        <div style="display:flex;gap:10px;align-items:center">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <button class="btn-pri" onclick="savePanelAuth()">Сохранить доступ</button>
           <span id="authMsg" style="font-size:12px;color:var(--green)"></span>
         </div>
       </div>
 
-      <div class="card" style="display:grid;gap:10px;max-width:620px;border-color:rgba(239,68,68,.35)">
+      <div class="card" style="display:grid;gap:12px;max-width:640px">
+        <div class="card-h" style="margin:0">
+          <div class="card-t">Домен и SSL-сертификат (Let's Encrypt)</div>
+          <span id="tlsBadge" class="tag t-gray">HTTP</span>
+        </div>
+        <div style="font-size:12px;color:var(--muted)">Привяжите домен (с настроенной A-записью на IP этого VPS) и откройте 80/TCP для автоматического выпуска HTTPS-сертификата.</div>
+        <div class="frow"><div class="flab">Домен панели</div><input id="panelDomainInput" placeholder="vpn.example.com"></div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button class="btn-pri" onclick="confirmAction('tls')">Выпустить и подключить SSL</button>
+          <span id="tlsMsg" style="font-size:12px;color:var(--muted)"></span>
+        </div>
+      </div>
+
+      <div class="card" style="display:grid;gap:10px;max-width:640px;border-color:rgba(239,68,68,.35)">
         <div class="card-t" style="color:#f87171">Опасная зона</div>
         <div style="font-size:12px;color:var(--muted)">Полностью удаляет службу <code>wrtctun-server</code>, бинарник ядра, веб-панель и базу устройств с VPS.</div>
         <div><button class="btn-danger" onclick="confirmAction('uninstall')">Удалить панель и ядро с VPS</button></div>
@@ -244,11 +303,11 @@
   </main>
 </div>
 
-<!-- CREATE MODAL (3X-UI TABBED STYLE) -->
+<!-- CREATE / EDIT MODAL -->
 <div id="createModal" class="modal-bg">
   <div class="modal">
     <div style="display:flex;justify-content:space-between;align-items:center">
-      <b style="font-size:15px">Создать подключение</b>
+      <b id="createModalTitle" style="font-size:15px">Создать подключение</b>
       <button class="btn-icon" onclick="closeModal('createModal')">✕</button>
     </div>
     <div class="mtabs">
@@ -275,14 +334,19 @@
       <textarea id="cRooms" placeholder="Ссылки на звонки (через запятую)..."></textarea>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <span style="font-size:12px;color:var(--muted)">Кол-во:</span>
-        <input id="cGenCount" type="number" value="3" min="1" max="10" style="width:68px;padding:6px 8px">
+        <input id="cGenCount" type="number" value="3" min="1" max="10" style="width:74px;padding:6px 8px">
         <button class="btn-flat" onclick="genCalls('dion')">DION</button>
         <button class="btn-flat" onclick="genCalls('jitsi')">Jitsi</button>
         <button class="btn-flat" onclick="genCalls('ktalk')">Ktalk</button>
       </div>
     </div>
     <div id="mp-limits" class="mpane">
-      <div class="frow"><div class="flab">Лимит трафика (ГБ)</div><input id="cLimit" type="number" value="50" min="0" step="0.5"></div>
+      <div class="frow"><div class="flab">Лимит трафика (ГБ)</div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <input id="cLimit" type="number" value="50" min="0" step="0.5">
+          <button type="button" class="btn-flat" style="white-space:nowrap;font-size:11px" onclick="document.getElementById('cLimit').value=0">Безлимит</button>
+        </div>
+      </div>
       <div class="frow"><div class="flab">Сброс трафика</div>
         <select id="cResetPeriod">
           <option value="never">Никогда</option>
@@ -302,11 +366,16 @@
           </div>
         </div>
       </div>
-      <div class="frow"><div class="flab">Макс. устройств (0=∞)</div><input id="cMaxDev" type="number" value="2" min="0" max="50"></div>
+      <div class="frow"><div class="flab">Макс. устройств</div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <input id="cMaxDev" type="number" value="0" min="0" max="500">
+          <button type="button" class="btn-flat" style="white-space:nowrap;font-size:11px" onclick="document.getElementById('cMaxDev').value=0">Безлимит (0)</button>
+        </div>
+      </div>
     </div>
-    <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid var(--border)">
+    <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid var(--border);flex-wrap:wrap">
       <button class="btn-flat" onclick="closeModal('createModal')">Отмена</button>
-      <button class="btn-pri" onclick="createClient()">Создать</button>
+      <button id="createSubmitBtn" class="btn-pri" onclick="saveClient()">Создать</button>
     </div>
   </div>
 </div>
@@ -319,18 +388,29 @@
       <button class="btn-icon" onclick="closeModal('cfgModal')">✕</button>
     </div>
     <div style="display:grid;gap:6px">
-      <div style="font-size:12px;color:var(--muted)">Ссылка подписки (открывается в браузере или импортируется):</div>
-      <div style="display:flex;gap:8px">
-        <input id="subOut" readonly style="font-family:monospace;color:#34d399">
+      <div style="font-size:12px;color:var(--muted)">Ссылка подписки (защищённый токен):</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="subOut" readonly style="font-family:monospace;color:#34d399;flex:1;min-width:180px">
         <button class="btn-ok" onclick="copyTextVal(subOut.value,'Ссылка подписки скопирована!')">Копировать</button>
       </div>
-      <div style="font-size:11px;color:var(--muted)">Персональный хэш: <code id="subHashOut"></code></div>
+      <div style="font-size:11px;color:var(--muted);word-break:break-all">Хэш: <code id="subHashOut"></code></div>
     </div>
-    <textarea id="cfgOut" readonly style="min-height:175px"></textarea>
-    <div style="display:flex;justify-content:flex-end;gap:8px">
+    <textarea id="cfgOut" readonly style="min-height:165px"></textarea>
+    <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
       <button class="btn-flat" onclick="copyTextVal(uriOut,'wrtctun:// ссылка скопирована!')">Копировать wrtctun://</button>
       <button class="btn-pri" onclick="copyTextVal(cfgOut.value,'JSON-конфиг скопирован!')">Копировать JSON</button>
     </div>
+  </div>
+</div>
+
+<!-- CLIENT STATS MODAL -->
+<div id="clientStatsModal" class="modal-bg">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <b id="csTitle" style="font-size:15px">Статистика устройства</b>
+      <button class="btn-icon" onclick="closeModal('clientStatsModal')">✕</button>
+    </div>
+    <div id="csBody" style="display:grid;gap:12px"></div>
   </div>
 </div>
 
@@ -341,7 +421,7 @@
       <b id="clTitle" style="font-size:15px">Логи устройства</b>
       <button class="btn-icon" onclick="closeModal('clientLogsModal')">✕</button>
     </div>
-    <div id="clBody" class="logs" style="max-height:300px">Нет событий</div>
+    <div id="clBody" class="logs" style="max-height:320px">Нет событий</div>
   </div>
 </div>
 
@@ -350,16 +430,24 @@
   <div class="modal" style="max-width:420px">
     <b id="confTitle" style="font-size:15px">Подтверждение</b>
     <div id="confText" style="font-size:13px;color:var(--muted)"></div>
-    <div style="display:flex;justify-content:flex-end;gap:8px">
+    <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
       <button class="btn-flat" onclick="closeModal('confirmModal')">Отмена</button>
       <button id="confOkBtn" class="btn-danger" onclick="runConfirmed()">Подтвердить</button>
     </div>
   </div>
 </div>
 
+<div id="toast" class="toast"></div>
+
 <script>
-let prevUp=null, prevDn=null, prevTs=null, curUpKbs=0, curDnKbs=0, curVpnPaused=false, pendingConfirm=null, uriOut='', cachedClients=[], curDionPort='51821', curJitsiPort='51823';
+let prevUp=null, prevDn=null, prevTs=null, curUpKbs=0, curDnKbs=0, curVpnPaused=false, pendingConfirm=null, pendingClientId=null, editingClientId=null, uriOut='', cachedClients=[], curDionPort='51821', curJitsiPort='51823';
 const histUp=[], histDn=[];
+function showToast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.style.display='block';
+  clearTimeout(window._toastT);
+  window._toastT=setTimeout(()=>{t.style.display='none';},2400);
+}
 function showTab(name,btn){
   document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active'));
   document.querySelectorAll('.navbtn').forEach(e=>e.classList.remove('active'));
@@ -374,10 +462,43 @@ function switchMTab(id,btn){
   btn.classList.add('active');
 }
 function setExpDays(d){ const el=document.getElementById('cExpDate'); if(!d){el.value='';return;} const dt=new Date(Date.now()+d*86400000); dt.setMinutes(dt.getMinutes()-dt.getTimezoneOffset()); el.value=dt.toISOString().slice(0,16); }
-function openCreateModal(){ setExpDays(30); document.getElementById('createModal').style.display='grid'; }
+function setExpTs(ts){ const el=document.getElementById('cExpDate'); if(!ts||ts<=0){el.value='';return;} const dt=new Date(ts*1000); dt.setMinutes(dt.getMinutes()-dt.getTimezoneOffset()); el.value=dt.toISOString().slice(0,16); }
+function openCreateModal(){
+  editingClientId=null;
+  document.getElementById('createModalTitle').textContent='Создать подключение';
+  document.getElementById('createSubmitBtn').textContent='Создать';
+  document.getElementById('cName').value='';
+  document.getElementById('cMode').value='turn_direct';
+  document.getElementById('cWorkers').value=4;
+  document.getElementById('cRooms').value='';
+  document.getElementById('cLimit').value=50;
+  document.getElementById('cResetPeriod').value='never';
+  document.getElementById('cMaxDev').value=0;
+  setExpDays(30);
+  switchMTab('base',document.querySelector('.mtab'));
+  document.getElementById('createModal').style.display='grid';
+}
+function openEditModal(id){
+  const c=cachedClients.find(x=>x.id===id);
+  if(!c)return;
+  editingClientId=id;
+  document.getElementById('createModalTitle').textContent='Редактировать: '+c.name;
+  document.getElementById('createSubmitBtn').textContent='Сохранить';
+  document.getElementById('cName').value=c.name||'';
+  document.getElementById('cMode').value=c.mode||'turn_direct';
+  document.getElementById('cWorkers').value=c.workers||4;
+  document.getElementById('cRooms').value=c.room_url||'';
+  document.getElementById('cLimit').value=c.limit_gb||0;
+  document.getElementById('cResetPeriod').value=c.reset_period||'never';
+  document.getElementById('cMaxDev').value=c.max_devices||0;
+  setExpTs(c.expires_at||0);
+  switchMTab('base',document.querySelector('.mtab'));
+  document.getElementById('createModal').style.display='grid';
+}
 function closeModal(id){ document.getElementById(id).style.display='none'; }
 function fmtB(b){if(b<1024)return b+' B';if(b<1048576)return (b/1024).toFixed(1)+' KB';if(b<1073741824)return (b/1048576).toFixed(2)+' MB';return (b/1073741824).toFixed(2)+' GB';}
 function fmtUptime(s){const d=Math.floor(s/86400),h=Math.floor((s%86400)/3600),m=Math.floor((s%3600)/60);return (d?d+'d ':'')+(h?h+'h ':'')+m+'m';}
+function fmtDate(ts){if(!ts||ts<=0)return 'Бессрочно';return new Date(ts*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'});}
 function drawChart(){
   const svg=document.getElementById('chart'), maxV=Math.max(10,...histUp,...histDn);
   const mk=(arr,col,fill)=>{if(arr.length<2)return '';const pts=arr.map((v,i)=>((i/Math.max(1,arr.length-1))*600).toFixed(1)+','+(155-(v/maxV)*135).toFixed(1)).join(' ');return '<polygon fill="'+fill+'" points="0,170 '+pts+' 600,170"/><polyline fill="none" stroke="'+col+'" stroke-width="2.2" points="'+pts+'"/>';};
@@ -410,6 +531,12 @@ async function refresh(){
   if(vBtn) vBtn.textContent=curVpnPaused?'Запустить VPN':'Пауза VPN';
   const uIn=document.getElementById('newPanelUser');
   if(uIn && !uIn.value && d.panel_user) uIn.value=d.panel_user;
+  const tlsB=document.getElementById('tlsBadge'), domIn=document.getElementById('panelDomainInput');
+  if(tlsB){
+    tlsB.className='tag '+(d.tls_enabled?'t-green':'t-gray');
+    tlsB.textContent=d.tls_enabled?('HTTPS • '+(d.panel_domain||'SSL')):'HTTP';
+  }
+  if(domIn && !domIn.value && d.panel_domain) domIn.value=d.panel_domain;
 
   const cpu=Number(d.cpu_pct||0), ram=Number(d.sys_ram_pct||0), stab=Number(d.stability_pct||100);
   const kpi=(icon,title,val,sub,pct,col)=>'<div class="kpi"><div class="kpi-top">'+icon+title+'</div><div class="kpi-val">'+val+'</div><div class="kpi-sub">'+sub+'</div><div class="kpi-line"><div style="width:'+Math.max(2,Math.min(100,pct))+'%;background:'+col+'"></div></div></div>';
@@ -450,24 +577,46 @@ async function loadClients(){
   renderClients();
 }
 function renderClients(){
-  const q=(document.getElementById('searchBox')?.value||'').toLowerCase(), now=Math.floor(Date.now()/1000);
-  const cs=cachedClients.filter(c=>!q||c.name.toLowerCase().includes(q)||(c.sub_hash||'').toLowerCase().includes(q)||c.mode.toLowerCase().includes(q));
+  const q=(document.getElementById('searchBox')?.value||'').toLowerCase();
+  const stF=document.getElementById('statusFilter')?.value||'all';
+  const srt=document.getElementById('sortBy')?.value||'created_desc';
+  const now=Math.floor(Date.now()/1000);
+  let cs=cachedClients.filter(c=>{
+    const mQ=!q||(c.name||'').toLowerCase().includes(q)||(c.sub_hash||'').toLowerCase().includes(q)||(c.mode||'').toLowerCase().includes(q);
+    const mS=stF==='all'||c.status===stF;
+    return mQ&&mS;
+  });
+  cs=[...cs].sort((a,b)=>{
+    if(srt==='traffic_desc') return (b.used_bytes||0)-(a.used_bytes||0);
+    if(srt==='name_asc') return (a.name||'').localeCompare(b.name||'');
+    if(srt==='expiry_asc') return (a.expires_at||9e15)-(b.expires_at||9e15);
+    return (b.created_at||0)-(a.created_at||0);
+  });
   document.getElementById('clientsBody').innerHTML=cs.length?cs.map(c=>{
     const port=c.mode==='turn_postgres'?curJitsiPort:c.mode==='turn_direct'?curDionPort:'443';
     const pBadge=c.mode==='turn_postgres'?'<span class="tag t-purple">jitsi</span><span class="tag t-green">UDP</span>':c.mode==='turn_direct'?'<span class="tag t-blue">dion</span><span class="tag t-green">UDP</span>':'<span class="tag t-gray">'+c.mode+'</span>';
-    const lim=c.limit_gb>0?c.limit_gb+' GB':'∞';
-    const maxDev=c.max_devices>0?c.max_devices+' шт.':'∞';
-    const daysLeft=c.expires_at>0?Math.max(0,Math.ceil((c.expires_at-now)/86400))+' дн.':'∞';
-    const stTag=c.status==='active'?'<span class="tag t-green">Активен</span>':c.status==='limit_reached'?'<span class="tag t-red">Лимит</span>':'<span class="tag t-red">'+c.status+'</span>';
+    const lim=c.limit_gb>0?c.limit_gb+' GB':'Безлимит';
+    const maxDev=c.max_devices>0?c.max_devices+' шт.':'Безлимит';
+    const daysLeft=c.expires_at>0?Math.max(0,Math.ceil((c.expires_at-now)/86400))+' дн.':'Бессрочно';
+    const stTag=c.status==='active'?'<span class="tag t-green">Активен</span>':c.status==='limit_reached'?'<span class="tag t-red">Лимит</span>':c.status==='expired'?'<span class="tag t-amber">Истёк</span>':'<span class="tag t-red">Откл.</span>';
     return '<tr>'+
-      '<td style="white-space:nowrap"><button class="btn-icon" title="Конфиг и подписка" onclick="showCfg(\''+c.id+'\')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></button><button class="btn-icon" title="Скопировать подписку" onclick="copySub(\''+c.id+'\')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></button><button class="btn-icon" title="Сброс ГБ" onclick="actClient(\'reset_traffic\',\''+c.id+'\')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button><button class="btn-icon" title="Логи клиента" onclick="showClientLogs(\''+c.id+'\')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></button><button class="btn-icon" title="Удалить" onclick="actClient(\'delete\',\''+c.id+'\')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#f87171" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg></button></td>'+
-      '<td><label class="switch"><input type="checkbox" '+(c.enabled?'checked':'')+' onchange="actClient(\'toggle\',\''+c.id+'\')"><span class="slider"></span></label></td>'+
-      '<td><b>'+c.name+'</b><div style="font-size:11px;color:var(--muted)"><code>'+(c.sub_hash?c.sub_hash.slice(0,12)+'…':c.id)+'</code></div></td>'+
-      '<td><code>'+port+'</code></td>'+
-      '<td>'+pBadge+'</td>'+
-      '<td><span class="tag t-gray">Макс: '+maxDev+'</span> '+stTag+'</td>'+
-      '<td><span class="tag t-purple">'+fmtB(c.used_bytes||0)+' / '+lim+'</span></td>'+
-      '<td>'+daysLeft+'</td>'+
+      '<td class="c-actions" style="white-space:nowrap">'+
+        '<button class="btn-icon" title="Редактировать" onclick="openEditModal(\''+c.id+'\')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></button>'+
+        '<button class="btn-icon" title="Конфиг / JSON / Ссылка" onclick="showCfg(\''+c.id+'\')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></button>'+
+        '<button class="btn-icon" title="Копировать подписку" onclick="copySub(\''+c.id+'\')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></button>'+
+        '<button class="btn-icon" title="Статистика клиента" onclick="showClientStats(\''+c.id+'\')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></button>'+
+        '<button class="btn-icon" title="Логи клиента" onclick="showClientLogs(\''+c.id+'\')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></button>'+
+        '<button class="btn-icon" title="Сброс ГБ" onclick="confirmClientAction(\'reset_traffic\',\''+c.id+'\')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>'+
+        '<button class="btn-icon" title="Перевыпустить ссылку" onclick="confirmClientAction(\'regen_hash\',\''+c.id+'\')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></button>'+
+        '<button class="btn-icon" title="Удалить" onclick="confirmClientAction(\'delete\',\''+c.id+'\')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#f87171" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg></button>'+
+      '</td>'+
+      '<td data-label="Включён"><label class="switch"><input type="checkbox" '+(c.enabled?'checked':'')+' onchange="actClient(\'toggle\',\''+c.id+'\')"><span class="slider"></span></label></td>'+
+      '<td data-label="Клиент"><b>'+c.name+'</b><div style="font-size:11px;color:var(--muted)"><code>'+(c.sub_hash?c.sub_hash.slice(0,14)+'…':c.id)+'</code></div></td>'+
+      '<td data-label="Порт"><code>'+port+'</code></td>'+
+      '<td data-label="Протокол">'+pBadge+'</td>'+
+      '<td data-label="Устройства"><span class="tag t-gray">Устр: '+maxDev+'</span> '+stTag+'</td>'+
+      '<td data-label="Трафик"><span class="tag t-purple">'+fmtB(c.used_bytes||0)+' / '+lim+'</span></td>'+
+      '<td data-label="Срок">'+daysLeft+'</td>'+
     '</tr>';
   }).join(''):'<tr><td colspan="8" style="color:var(--muted)">Нет подключений</td></tr>';
 }
@@ -479,18 +628,64 @@ async function genCalls(prov){
   const j=await r.json();
   el.value=j.ok?(j.rooms||[]).join(', '):('Ошибка: '+(j.error||'не удалось'));
 }
-async function createClient(){
+async function saveClient(){
   const dv=document.getElementById('cExpDate').value;
   const expAt=dv?Math.floor(new Date(dv).getTime()/1000):0;
-  const r=await fetch('api/clients',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-    action:'create',name:cName.value.trim(),mode:cMode.value,workers:+cWorkers.value||4,limit_gb:+cLimit.value||0,expires_at:expAt,reset_period:document.getElementById('cResetPeriod').value,max_devices:+cMaxDev.value||0,room_url:cRooms.value.trim()
-  })});
+  const payload={
+    action: editingClientId?'edit':'create',
+    id: editingClientId||'',
+    name: cName.value.trim(),
+    mode: cMode.value,
+    workers: +cWorkers.value||4,
+    limit_gb: +cLimit.value||0,
+    expires_at: expAt,
+    reset_period: document.getElementById('cResetPeriod').value,
+    max_devices: Math.max(0, +cMaxDev.value||0),
+    room_url: cRooms.value.trim()
+  };
+  const r=await fetch('api/clients',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
   const j=await r.json();
-  if(j.ok){closeModal('createModal');loadClients();showCfg(j.client.id);}
+  if(j.ok){
+    closeModal('createModal');
+    await loadClients();
+    showToast(editingClientId?'Подключение обновлено':'Подключение создано');
+    if(!editingClientId) showCfg(j.client.id);
+  }else{
+    showToast('Ошибка: '+(j.error||''));
+  }
 }
 async function actClient(action,id){
-  await fetch('api/clients',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id})});
-  loadClients();
+  const r=await fetch('api/clients',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id})});
+  const j=await r.json();
+  await loadClients();
+  if(action==='regen_hash'&&j.ok) showToast('Ссылка подписки перевыпущена');
+  if(action==='reset_traffic'&&j.ok) showToast('Трафик сброшен');
+  if(action==='delete'&&j.ok) showToast('Подключение удалено');
+}
+function showClientStats(id){
+  const c=cachedClients.find(x=>x.id===id);
+  if(!c)return;
+  const limBytes=(c.limit_gb||0)*1024*1024*1024;
+  const pct=limBytes>0?Math.min(100,(c.used_bytes||0)*100/limBytes):0;
+  const maxDev=c.max_devices>0?c.max_devices+' устр.':'Безлимит';
+  const rMap={never:'Никогда',daily:'Каждый день',weekly:'Каждые 7 дней',monthly:'Каждый месяц'};
+  document.getElementById('csTitle').textContent='Статистика: '+c.name;
+  document.getElementById('csBody').innerHTML=
+    '<div><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px"><span>Использовано: <b>'+fmtB(c.used_bytes||0)+'</b></span><span>Лимит: <b>'+(c.limit_gb>0?c.limit_gb+' GB':'Безлимит')+'</b></span></div>'+
+    '<div class="pbar"><div style="width:'+pct.toFixed(1)+'%"></div></div></div>'+
+    '<div class="stat-grid">'+
+      '<div class="stat-box"><div class="cf-k">СТАТУС</div><div class="cf-v">'+(c.status||'active')+'</div></div>'+
+      '<div class="stat-box"><div class="cf-k">УСТРОЙСТВА</div><div class="cf-v">'+maxDev+'</div></div>'+
+      '<div class="stat-box"><div class="cf-k">СБРОС ТРАФИКА</div><div class="cf-v">'+(rMap[c.reset_period]||'Никогда')+'</div></div>'+
+      '<div class="stat-box"><div class="cf-k">ИСТЕКАЕТ</div><div class="cf-v" style="font-size:13px">'+fmtDate(c.expires_at)+'</div></div>'+
+      '<div class="stat-box"><div class="cf-k">СОЗДАН</div><div class="cf-v" style="font-size:13px">'+fmtDate(c.created_at)+'</div></div>'+
+      '<div class="stat-box"><div class="cf-k">ПОСЛЕДНИЙ ОНЛАЙН</div><div class="cf-v" style="font-size:13px">'+(c.last_seen?fmtDate(c.last_seen):'Ещё не входил')+'</div></div>'+
+    '</div>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
+      '<button class="btn-flat" onclick="closeModal(\'clientStatsModal\');showCfg(\''+c.id+'\')">JSON / Ссылка</button>'+
+      '<button class="btn-flat" onclick="closeModal(\'clientStatsModal\');showClientLogs(\''+c.id+'\')">Логи ('+(c.logs?c.logs.length:0)+')</button>'+
+    '</div>';
+  document.getElementById('clientStatsModal').style.display='grid';
 }
 async function showClientLogs(id){
   const r=await fetch('api/clients',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'logs',id})});
@@ -520,14 +715,14 @@ async function copySub(id){
 }
 function copyTextVal(txt,msg){
   if(navigator.clipboard && window.isSecureContext){
-    navigator.clipboard.writeText(txt).then(()=>alert(msg)).catch(()=>fallbackCopy(txt,msg));
+    navigator.clipboard.writeText(txt).then(()=>showToast(msg)).catch(()=>fallbackCopy(txt,msg));
   }else{ fallbackCopy(txt,msg); }
 }
 function fallbackCopy(txt,msg){
   const ta=document.createElement('textarea'); ta.value=txt; document.body.appendChild(ta); ta.select();
   let ok=false; try{ok=document.execCommand('copy');}catch(_){}
   document.body.removeChild(ta);
-  alert(ok?msg:'Скопируйте вручную');
+  showToast(ok?msg:'Скопируйте вручную');
 }
 async function kick(tag){await fetch('api/kick?tag='+encodeURIComponent(tag),{method:'POST'});refresh();}
 async function savePanelAuth(){
@@ -539,12 +734,39 @@ async function savePanelAuth(){
   msg.textContent=j.ok?'Сохранено (30 дней)':('Ошибка: '+(j.error||''));
   if(j.ok) document.getElementById('newPanelPass').value='';
 }
+function confirmClientAction(kind,id){
+  const c=cachedClients.find(x=>x.id===id);
+  const nm=c?c.name:id;
+  pendingConfirm='client_'+kind;
+  pendingClientId=id;
+  if(kind==='delete'){
+    document.getElementById('confTitle').textContent='Удалить подключение «'+nm+'»?';
+    document.getElementById('confText').textContent='Ссылка подписки перестанет работать, статистика и логи клиента будут удалены безвозвратно.';
+    document.getElementById('confOkBtn').className='btn-danger';
+  }else if(kind==='regen_hash'){
+    document.getElementById('confTitle').textContent='Перевыпустить ссылку для «'+nm+'»?';
+    document.getElementById('confText').textContent='Старая ссылка подписки перестанет открываться, будет создан новый защищённый 256-битный хэш.';
+    document.getElementById('confOkBtn').className='btn-pri';
+  }else if(kind==='reset_traffic'){
+    document.getElementById('confTitle').textContent='Сбросить трафик для «'+nm+'»?';
+    document.getElementById('confText').textContent='Счётчик использованного трафика будет обнулён.';
+    document.getElementById('confOkBtn').className='btn-ok';
+  }
+  document.getElementById('confirmModal').style.display='grid';
+}
 function confirmAction(kind){
   pendingConfirm=kind;
+  pendingClientId=null;
   if(kind==='vpn'){
     document.getElementById('confTitle').textContent=curVpnPaused?'Запустить VPN-ядро?':'Поставить VPN на паузу?';
     document.getElementById('confText').textContent=curVpnPaused?'Клиенты снова смогут подключаться.':'Активные сессии будут сброшены, но панель продолжит работать.';
     document.getElementById('confOkBtn').className=curVpnPaused?'btn-ok':'btn-danger';
+  }else if(kind==='tls'){
+    const dom=document.getElementById('panelDomainInput').value.trim();
+    if(!dom){showToast('Укажите домен');return;}
+    document.getElementById('confTitle').textContent='Выпустить SSL для '+dom+'?';
+    document.getElementById('confText').textContent='Certbot выпустит Let\'s Encrypt сертификат (нужна A-запись на IP VPS и открытый порт 80) и перезапустит панель на HTTPS.';
+    document.getElementById('confOkBtn').className='btn-pri';
   }else{
     document.getElementById('confTitle').textContent='Удалить панель и ядро с VPS?';
     document.getElementById('confText').textContent='Служба wrtctun-server, ядро, панель и база устройств будут удалены.';
@@ -553,13 +775,28 @@ function confirmAction(kind){
   document.getElementById('confirmModal').style.display='grid';
 }
 async function runConfirmed(){
-  const kind=pendingConfirm; closeModal('confirmModal');
+  const kind=pendingConfirm, cid=pendingClientId;
+  closeModal('confirmModal');
   if(kind==='vpn'){
     await fetch('api/vpn_control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({paused:!curVpnPaused})});
     refresh();
+  }else if(kind==='tls'){
+    const dom=document.getElementById('panelDomainInput').value.trim();
+    const msg=document.getElementById('tlsMsg');
+    msg.style.color='var(--muted)'; msg.textContent='Выпуск сертификата Certbot...';
+    const r=await fetch('api/panel_tls',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({domain:dom})});
+    const j=await r.json();
+    if(j.ok){
+      msg.style.color='var(--green)'; msg.textContent='SSL подключён! Панель перезапускается: '+j.url;
+      showToast('SSL-сертификат подключён!');
+    }else{
+      msg.style.color='#f87171'; msg.textContent=j.error||'Ошибка';
+    }
   }else if(kind==='uninstall'){
     await fetch('api/uninstall_self',{method:'POST'});
     document.body.innerHTML='<div style="padding:40px;text-align:center;color:#e6ebf5"><h2>Удалено с VPS</h2></div>';
+  }else if(kind&&kind.startsWith('client_')&&cid){
+    await actClient(kind.replace('client_',''),cid);
   }
 }
 refresh();loadClients();setInterval(refresh,2000);setInterval(loadClients,5000);

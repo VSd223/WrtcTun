@@ -105,6 +105,7 @@ func main() {
 	srvBin := flag.String("srv-bin", "", "Local path to wrtctun-server-linux-amd64")
 	srvMode := flag.String("srv-mode", "all", "Server mode for deploy: all | turn_direct | sfu")
 	deployPanel := flag.Bool("panel", true, "Install web panel on :8088")
+	panelDomain := flag.String("panel-domain", "", "Domain for Let's Encrypt HTTPS web panel during deploy")
 	adBlock := flag.Bool("adblock", false, "Enable local DNS adblock on TUN")
 	socksListen := flag.String("socks-listen", "127.0.0.1:10808", "Local SOCKS5 listen addr for -mode proxy")
 	httpListen := flag.String("http-listen", "127.0.0.1:10809", "Local HTTP proxy listen addr for -mode proxy")
@@ -184,6 +185,7 @@ func main() {
 			Profile:        *profile,
 			ServerMode:     *srvMode,
 			DeployPanel:    *deployPanel,
+			PanelDomain:    *panelDomain,
 			MTU:            1400,
 		}, func(msg string) {
 			fmt.Println("DEPLOY_LOG|" + msg)
@@ -206,9 +208,13 @@ func main() {
 			fmt.Println("DEPLOY|error|Укажите IP и SSH пароль или ключ")
 			os.Exit(1)
 		}
-		err := deploy.ServerAction(ctx, *sshHost, *sshPort, *sshUser, *sshPass, keyPEM, action, func(msg string) {
-			fmt.Println("DEPLOY_LOG|" + msg)
-		})
+		var err error
+		logCb := func(msg string) { fmt.Println("DEPLOY_LOG|" + msg) }
+		if action == "cert" {
+			err = deploy.IssuePanelCert(ctx, *sshHost, *sshPort, *sshUser, *sshPass, keyPEM, *panelDomain, logCb)
+		} else {
+			err = deploy.ServerAction(ctx, *sshHost, *sshPort, *sshUser, *sshPass, keyPEM, action, logCb)
+		}
 		if err != nil {
 			fmt.Printf("DEPLOY|error|%v\n", err)
 			os.Exit(1)

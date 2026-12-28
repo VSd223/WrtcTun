@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -114,9 +115,9 @@ func newRandomClientID() string {
 }
 
 func newSubHash() string {
-	var b [12]byte
+	var b [32]byte
 	_, _ = rand.Read(b[:])
-	return hex.EncodeToString(b[:])
+	return base64.RawURLEncoding.EncodeToString(b[:])
 }
 
 func nextResetTimestamp(period string, now int64) int64 {
@@ -184,11 +185,71 @@ func (s *ClientStore) Create(name, roomURL, mode string, workers int, limitGB fl
 	c.Status = c.computeStatus(now)
 
 	s.mu.Lock()
-	s.addLogLocked(c, fmt.Sprintf("Создан (%s, %d ворк., лимит %.1f GB, макс. устр: %d)", mode, workers, limitGB, maxDevices))
+	devLabel := "безлимит"
+	if maxDevices > 0 {
+		devLabel = fmt.Sprintf("%d", maxDevices)
+	}
+	s.addLogLocked(c, fmt.Sprintf("Создан (%s, %d ворк., лимит %.1f GB, макс. устр: %s)", mode, workers, limitGB, devLabel))
 	s.clients[c.ID] = c
 	s.saveLocked()
 	s.mu.Unlock()
 	return *c
+}
+
+
+func (s *ClientStore) Update(id, name, roomURL, mode string, workers int, limitGB float64, expiresAt int64, maxDevices int, resetPeriod string) (ManagedClient, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.clients[id]
+	if !ok {
+		return ManagedClient{}, false
+	}
+	if strings.TrimSpace(name) != "" {
+		c.Name = strings.TrimSpace(name)
+	}
+	c.RoomURL = roomURL
+	if mode != "" {
+		c.Mode = mode
+	}
+	if workers >= 1 && workers <= 36 {
+		c.Workers = workers
+	}
+	if limitGB >= 0 {
+		c.LimitGB = limitGB
+	}
+	if maxDevices >= 0 {
+		c.MaxDevices = maxDevices
+	}
+	c.ExpiresAt = expiresAt
+	resetPeriod = strings.ToLower(strings.TrimSpace(resetPeriod))
+	if resetPeriod == "" {
+		resetPeriod = "never"
+	}
+	if c.ResetPeriod != resetPeriod {
+		c.ResetPeriod = resetPeriod
+		c.NextResetAt = nextResetTimestamp(resetPeriod, time.Now().Unix())
+	}
+	c.Status = c.computeStatus(time.Now().Unix())
+	devLabel := "безлимит"
+	if c.MaxDevices > 0 {
+		devLabel = fmt.Sprintf("%d", c.MaxDevices)
+	}
+	s.addLogLocked(c, fmt.Sprintf("Обновлён (%s, %d ворк., лимит %.1f GB, макс. устр: %s)", c.Mode, c.Workers, c.LimitGB, devLabel))
+	s.saveLocked()
+	return *c, true
+}
+
+func (s *ClientStore) RegenerateSubHash(id string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.clients[id]
+	if !ok {
+		return "", false
+	}
+	c.SubHash = newSubHash()
+	s.addLogLocked(c, "Перевыпущена ссылка подписки (новый хэш)")
+	s.saveLocked()
+	return c.SubHash, true
 }
 
 func (s *ClientStore) Delete(id string) bool {

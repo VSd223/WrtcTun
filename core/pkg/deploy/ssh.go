@@ -25,6 +25,7 @@ type DeployConfig struct {
 	Profile        string
 	ServerMode     string
 	DeployPanel    bool
+	PanelDomain    string
 	MTU            int
 }
 
@@ -219,11 +220,24 @@ echo BUILD_OK`, srvArch)
 		existingPath, _ := runCmd(client, `sed -n 's/.*-panel-path "\([^"]*\)".*/\1/p' /etc/systemd/system/wrtctun-server.service 2>/dev/null | head -n 1`, nil)
 		panelPath = strings.Trim(strings.TrimSpace(existingPath), "/")
 		if panelPath == "" {
-			var sp [6]byte
+			var sp [10]byte
 			_, _ = rand.Read(sp[:])
 			panelPath = "wt_" + hex.EncodeToString(sp[:])
 		}
 		panelArgs = fmt.Sprintf(" -panel-user %q -panel-pass %q -panel-path %q", panelUser, panelPass, panelPath)
+		dom := sanitizeDomain(cfg.PanelDomain)
+		if dom != "" {
+			logFn("[SSL] Выпуск Let's Encrypt сертификата для домена " + dom + "...")
+			certCmd := fmt.Sprintf(`if ! command -v certbot >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get update -qq && apt-get install -y -qq certbot >/dev/null; fi
+certbot certonly --standalone --non-interactive --agree-tos --register-unsafely-without-email -d %s && test -f /etc/letsencrypt/live/%s/fullchain.pem && echo CERT_OK`, dom, dom)
+			cOut, cErr := runCmd(client, certCmd, logFn)
+			if cErr == nil && strings.Contains(cOut, "CERT_OK") {
+				panelArgs += fmt.Sprintf(` -web-cert "/etc/letsencrypt/live/%s/fullchain.pem" -web-key "/etc/letsencrypt/live/%s/privkey.pem"`, dom, dom)
+				logFn("[SSL] Сертификат получен и привязан к панели (HTTPS)")
+			} else {
+				logFn("[WARN] Не удалось выпустить SSL для " + dom + " (проверьте A-запись и 80/TCP). Панель будет на HTTP.")
+			}
+		}
 	}
 
 	unit := fmt.Sprintf(`[Unit]
@@ -249,7 +263,12 @@ WantedBy=multi-user.target
 
 	logFn("[6/6] Проверка запуска и первых логов сервиса...")
 	if cfg.DeployPanel {
-		logFn(fmt.Sprintf("[PANEL] Веб-панель: http://%s:8088/%s/", cfg.Host, panelPath))
+		dom := sanitizeDomain(cfg.PanelDomain)
+		if dom != "" && strings.Contains(panelArgs, "-web-cert") {
+			logFn(fmt.Sprintf("[PANEL] Веб-панель: https://%s:8088/%s/", dom, panelPath))
+		} else {
+			logFn(fmt.Sprintf("[PANEL] Веб-панель: http://%s:8088/%s/", cfg.Host, panelPath))
+		}
 		logFn(fmt.Sprintf("[PANEL] Логин: %s | Пароль: %s (хранится 30 дней)", panelUser, panelPass))
 	} else {
 		logFn("[PANEL] Веб-панель отключена (не устанавливалась)")
@@ -293,3 +312,56 @@ func ServerAction(ctx context.Context, host, port, user, password, privateKey, a
 }
 
 
+
+
+func sanitizeDomain(d string) string {
+	d = strings.ToLower(strings.TrimSpace(d))
+	d = strings.TrimPrefix(d, "https://")
+	d = strings.TrimPrefix(d, "http://")
+	d = strings.Split(d, "/")[0]
+	d = strings.Split(d, ":")[0]
+	if d == "" || !strings.Contains(d, ".") {
+		return ""
+	}
+	for _, ch := range d {
+		if !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-') {
+			return ""
+		}
+	}
+	return d
+}
+
+// IssuePanelCert issues a Let's Encrypt certificate on an existing VPS and updates wrtctun-server.service.
+func IssuePanelCert(ctx context.Context, host, port, user, password, privateKey, domain string, logFn func(string)) error {
+	dom := sanitizeDomain(domain)
+	if dom == "" {
+		return fmt.Errorf("укажите корректный домен (например vpn.example.com)")
+	}
+	logFn(fmt.Sprintf("[SSH] Подключение к %s@%s:%s для выпуска SSL (%s)...", user, host, port, dom))
+	client, err := dialSSH(ctx, host, port, user, password, privateKey)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	cmd := fmt.Sprintf(`set -e
+if ! command -v certbot >/dev/null 2>&1; then
+  DEBIAN_FRONTEND=noninteractive apt-get update -qq && apt-get install -y -qq certbot >/dev/null
+fi
+certbot certonly --standalone --non-interactive --agree-tos --register-unsafely-without-email -d %s
+CERT="/etc/letsencrypt/live/%s/fullchain.pem"
+KEY="/etc/letsencrypt/live/%s/privkey.pem"
+test -f "$CERT" && test -f "$KEY"
+UNIT="/etc/systemd/system/wrtctun-server.service"
+if [ -f "$UNIT" ]; then
+  sed -i 's/ -web-cert "[^"]*"//g; s/ -web-key "[^"]*"//g' "$UNIT"
+  sed -i "s|^ExecStart=.*|& -web-cert \"$CERT\" -web-key \"$KEY\"|" "$UNIT"
+  systemctl daemon-reload && systemctl restart wrtctun-server
+fi
+echo CERT_ATTACHED`, dom, dom, dom)
+	out, err := runCmd(client, cmd, logFn)
+	if err != nil || !strings.Contains(out, "CERT_ATTACHED") {
+		return fmt.Errorf("не удалось выпустить SSL для %s: %v", dom, err)
+	}
+	logFn("[SSL] Сертификат установлен! Панель перезапущена с HTTPS для " + dom)
+	return nil
+}
