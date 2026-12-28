@@ -3,7 +3,9 @@ package tunnel
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"html"
 	"crypto/subtle"
 	_ "embed"
 	"encoding/base64"
@@ -74,7 +76,7 @@ func (b *PanelLogBuffer) Lines() []string {
 }
 
 // StartWebPanel launches a responsive HTTP dashboard & forwarding control panel on listenAddr.
-func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelPath, tunnelPass, mode, profile string, rooms []string, tunName string, udpSrv *DirectUDPServer, logBuf *PanelLogBuffer) {
+func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelPath, tunnelPass, mode, profile string, rooms []string, tunName string, udpSrv, jitsiUdpSrv *DirectUDPServer, webCert, webKey string, logBuf *PanelLogBuffer) {
 	if strings.TrimSpace(listenAddr) == "" {
 		return
 	}
@@ -87,6 +89,72 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 	clientStore := NewClientStore()
 	clientStore.SyncInstalledProtocols(mode, rooms)
 
+	combinedSnapshot := func() DirectServerSnapshot {
+		var out DirectServerSnapshot
+		if udpSrv != nil {
+			s1 := udpSrv.Snapshot()
+			out.UplinkPkts += s1.UplinkPkts
+			out.UplinkBytes += s1.UplinkBytes
+			out.DownlinkPkts += s1.DownlinkPkts
+			out.DownlinkBytes += s1.DownlinkBytes
+			out.DecryptErr += s1.DecryptErr
+			out.UnpackErr += s1.UnpackErr
+			out.NoPeerErr += s1.NoPeerErr
+			out.WriteErr += s1.WriteErr
+			out.Peers = append(out.Peers, s1.Peers...)
+		}
+		if jitsiUdpSrv != nil {
+			s2 := jitsiUdpSrv.Snapshot()
+			out.UplinkPkts += s2.UplinkPkts
+			out.UplinkBytes += s2.UplinkBytes
+			out.DownlinkPkts += s2.DownlinkPkts
+			out.DownlinkBytes += s2.DownlinkBytes
+			out.DecryptErr += s2.DecryptErr
+			out.UnpackErr += s2.UnpackErr
+			out.NoPeerErr += s2.NoPeerErr
+			out.WriteErr += s2.WriteErr
+			out.Peers = append(out.Peers, s2.Peers...)
+		}
+		return out
+	}
+	kickAny := func(tag string) bool {
+		k1 := udpSrv != nil && udpSrv.KickPeer(tag)
+		k2 := jitsiUdpSrv != nil && jitsiUdpSrv.KickPeer(tag)
+		return k1 || k2
+	}
+	buildClientConfig := func(reqHost string, c ManagedClient) (string, string) {
+		host := reqHost
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		port := "51821"
+		if strings.EqualFold(c.Mode, "turn_postgres") {
+			port = "51823"
+		}
+		cfgObj := map[string]any{
+			"v":        3,
+			"name":     c.Name,
+			"room":     c.RoomURL,
+			"pass":     tunnelPass,
+			"mode":     c.Mode,
+			"profile":  profile,
+			"bwe":      "off",
+			"workers":  c.Workers,
+			"turn":     false,
+			"tproto":   "auto",
+			"insecure": true,
+			"ex_ru":    true,
+			"turn_bal": true,
+			"host":     host,
+			"udp":      host + ":" + port,
+			"uid":      c.SubHash,
+		}
+		b, _ := json.MarshalIndent(cfgObj, "", "  ")
+		compact, _ := json.Marshal(cfgObj)
+		uri := "wrtctun://" + base64.RawURLEncoding.EncodeToString(compact)
+		return string(b), uri
+	}
+
 	// Periodically sync per-peer traffic & enforce device expiry/GB quotas
 	go func() {
 		t := time.NewTicker(5 * time.Second)
@@ -96,11 +164,9 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if udpSrv != nil {
-					snap := udpSrv.Snapshot()
-					for _, tag := range clientStore.SyncFromPeers(snap.Peers) {
-						udpSrv.KickPeer(tag)
-					}
+				snap := combinedSnapshot()
+				for _, tag := range clientStore.SyncFromPeers(snap.Peers) {
+					kickAny(tag)
 				}
 			}
 		}
@@ -279,10 +345,7 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 		if !requireAuth(w, r) {
 			return
 		}
-		var snap DirectServerSnapshot
-		if udpSrv != nil {
-			snap = udpSrv.Snapshot()
-		}
+		snap := combinedSnapshot()
 		var ms runtime.MemStats
 		runtime.ReadMemStats(&ms)
 		var logs []string
@@ -323,7 +386,7 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			"users_online":     len(snap.Peers),
 			"workers_active":   workersActive,
 			"stability_pct":    stabilityPct,
-			"vpn_paused":       udpSrv != nil && udpSrv.IsPaused(),
+			"vpn_paused":       (udpSrv != nil && udpSrv.IsPaused()) || (jitsiUdpSrv != nil && jitsiUdpSrv.IsPaused()),
 			"panel_user":       func() string { authMu.RLock(); defer authMu.RUnlock(); return panelUser }(),
 			"profile":          profile,
 			"installed_rooms":  rooms,
@@ -347,7 +410,7 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			return
 		}
 		tag := r.URL.Query().Get("tag")
-		ok := udpSrv != nil && udpSrv.KickPeer(tag)
+		ok := kickAny(tag)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprintf(w, `{"ok":%v}`, ok)
 	})
@@ -358,12 +421,12 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method == http.MethodGet {
-			if udpSrv != nil {
-				clientStore.SyncFromPeers(udpSrv.Snapshot().Peers)
-			}
+			snap := combinedSnapshot()
+			clientStore.SyncFromPeers(snap.Peers)
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"ok":      true,
-				"clients": clientStore.List(),
+				"ok":           true,
+				"clients":      clientStore.List(),
+				"online_peers": len(snap.Peers),
 			})
 			return
 		}
@@ -380,6 +443,7 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			Workers    int     `json:"workers"`
 			LimitGB    float64 `json:"limit_gb"`
 			ExpiryDays int     `json:"expiry_days"`
+			MaxDevices int     `json:"max_devices"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&req); err != nil {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
@@ -387,17 +451,17 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 		}
 		switch req.Action {
 		case "create":
-			c := clientStore.Create(req.Name, req.RoomURL, req.Mode, req.Workers, req.LimitGB, req.ExpiryDays)
+			c := clientStore.Create(req.Name, req.RoomURL, req.Mode, req.Workers, req.LimitGB, req.ExpiryDays, req.MaxDevices)
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "client": c})
 		case "delete":
 			ok := clientStore.Delete(req.ID)
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": ok})
 		case "toggle":
 			ok, enabled := clientStore.Toggle(req.ID)
-			if ok && !enabled && udpSrv != nil {
-				for _, p := range udpSrv.Snapshot().Peers {
+			if ok && !enabled {
+				for _, p := range combinedSnapshot().Peers {
 					if p.ClientID == req.ID {
-						udpSrv.KickPeer(p.Tag)
+						kickAny(p.Tag)
 					}
 				}
 			}
@@ -411,30 +475,24 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Устройство не найдено"})
 				return
 			}
-			host := r.Host
-			if h, _, err := net.SplitHostPort(host); err == nil {
-				host = h
+			cfgStr, uriStr := buildClientConfig(r.Host, c)
+			scheme := "http"
+			if r.TLS != nil || webCert != "" {
+				scheme = "https"
 			}
-			port := "51821"
-			cfgObj := map[string]any{
-				"v":        3,
-				"name":     c.Name,
-				"room":     c.RoomURL,
-				"pass":     tunnelPass,
-				"mode":     c.Mode,
-				"profile":  profile,
-				"bwe":      "off",
-				"workers":  c.Workers,
-				"turn":     false,
-				"tproto":   "auto",
-				"insecure": true,
-				"ex_ru":    true,
-				"turn_bal": true,
-				"host":     host,
-				"udp":      host + ":" + port,
+			prefix := ""
+			if basePath != "" {
+				prefix = "/" + basePath
 			}
-			b, _ := json.MarshalIndent(cfgObj, "", "  ")
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "config": string(b), "client": c})
+			subURL := fmt.Sprintf("%s://%s%s/sub/%s", scheme, r.Host, prefix, c.SubHash)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok":       true,
+				"config":   cfgStr,
+				"uri":      uriStr,
+				"sub_hash": c.SubHash,
+				"sub_url":  subURL,
+				"client":   c,
+			})
 		default:
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "unknown action"})
 		}
@@ -462,7 +520,13 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 
 		var rooms []string
 		var roomsMu sync.Mutex
-		if strings.EqualFold(req.Provider, "dion") {
+		if strings.EqualFold(req.Provider, "jitsi") {
+			for i := 0; i < req.Count; i++ {
+				var rb [4]byte
+				_, _ = rand.Read(rb[:])
+				rooms = append(rooms, "wrtc://jitsi.postgrespro.ru/wt-"+hex.EncodeToString(rb[:]))
+			}
+		} else if strings.EqualFold(req.Provider, "dion") {
 			providers.DiscoverDionRooms(gCtx, nil, cfg, func(roomURL string, turnCount int, ms int64) {
 				roomsMu.Lock()
 				if len(rooms) < req.Count && roomURL != "" {
@@ -661,6 +725,9 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 		if udpSrv != nil {
 			udpSrv.SetPaused(req.Paused)
 		}
+		if jitsiUdpSrv != nil {
+			jitsiUdpSrv.SetPaused(req.Paused)
+		}
 		log.Printf("[PANEL] VPN paused=%v", req.Paused)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprintf(w, `{"ok":true,"vpn_paused":%v}`, req.Paused)
@@ -681,6 +748,41 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			_ = exec.Command("sh", "-c", "systemctl disable wrtctun-server 2>/dev/null || true; rm -f /etc/systemd/system/wrtctun-server.service /usr/local/bin/wrtctun-server; rm -rf /etc/wrtctun; systemctl daemon-reload; systemctl stop wrtctun-server").Run()
 			os.Exit(0)
 		}()
+	})
+
+	mux.HandleFunc("/sub/", func(w http.ResponseWriter, r *http.Request) {
+		hash := strings.Trim(strings.TrimPrefix(r.URL.Path, "/sub/"), "/")
+		c, ok := clientStore.FindBySubHash(hash)
+		if !ok {
+			http.Error(w, "Подписка не найдена", http.StatusNotFound)
+			return
+		}
+		cfgStr, uriStr := buildClientConfig(r.Host, c)
+		fmtParam := strings.ToLower(r.URL.Query().Get("format"))
+		ua := strings.ToLower(r.Header.Get("User-Agent"))
+		if r.URL.Query().Get("raw") == "1" || fmtParam == "json" || strings.Contains(ua, "curl") || strings.Contains(ua, "wrtctun") {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_, _ = fmt.Fprint(w, cfgStr)
+			return
+		}
+		if fmtParam == "uri" {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			_, _ = fmt.Fprint(w, uriStr)
+			return
+		}
+		lim := "Безлимит"
+		if c.LimitGB > 0 {
+			lim = fmt.Sprintf("%.1f GB", c.LimitGB)
+		}
+		maxDev := "Безлимит"
+		if c.MaxDevices > 0 {
+			maxDev = fmt.Sprintf("%d шт.", c.MaxDevices)
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = fmt.Fprintf(w, `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WrtcTun — Подписка %s</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#090d16;color:#e6edf3;font-family:system-ui,sans-serif;padding:16px}.card{max-width:460px;width:100%%;background:#131a29;border:1px solid #26334d;border-radius:20px;padding:22px;display:grid;gap:14px;box-shadow:0 14px 38px rgba(0,0,0,.45)}.btn{display:block;text-align:center;text-decoration:none;padding:13px;border-radius:12px;font-weight:700;cursor:pointer;border:none;font-size:14px}.pri{background:linear-gradient(135deg,#06b6d4,#10b981);color:#04131a}.sec{background:#1e293b;color:#e6edf3;border:1px solid #334155}textarea{width:100%%;min-height:130px;background:#0a0f1a;color:#93c5fd;border:1px solid #26334d;border-radius:12px;padding:10px;font-family:monospace;font-size:12px}</style></head><body><div class="card"><h2 style="margin:0;color:#38bdf8">WrtcTun Подписка</h2><div><b>Устройство:</b> %s<br><b>Режим:</b> %s (%d ворк.)<br><b>Трафик:</b> %.2f MB / %s<br><b>Лимит устройств:</b> %s<br><b>Хэш:</b> <code>%s</code></div><a class="btn pri" href="%s">Открыть в WrtcTun</a><textarea id="c" readonly>%s</textarea><button class="btn sec" onclick="navigator.clipboard.writeText(c.value);this.textContent='Скопировано!'">Скопировать JSON-конфиг</button></div></body></html>`,
+			html.EscapeString(c.Name), html.EscapeString(c.Name), html.EscapeString(c.Mode), c.Workers,
+			float64(c.UsedBytes)/(1024*1024), lim, maxDev, html.EscapeString(c.SubHash),
+			html.EscapeString(uriStr), html.EscapeString(cfgStr))
 	})
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -736,8 +838,15 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 		} else {
 			log.Printf("[PANEL] Web dashboard listening on %s", listenAddr)
 		}
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Printf("[PANEL] Web dashboard error: %v", err)
+		var serveErr error
+		if webCert != "" && webKey != "" {
+			log.Printf("[PANEL] HTTPS TLS enabled (cert=%s)", webCert)
+			serveErr = srv.ListenAndServeTLS(webCert, webKey)
+		} else {
+			serveErr = srv.ListenAndServe()
+		}
+		if serveErr != nil && serveErr != http.ErrServerClosed {
+			log.Printf("[PANEL] Web dashboard error: %v", serveErr)
 		}
 	}()
 }

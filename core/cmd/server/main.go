@@ -35,6 +35,8 @@ func main() {
 	panelUser := flag.String("panel-user", "", "Web panel login username")
 	panelPass := flag.String("panel-pass", "", "Web panel login password (defaults to -password if empty)")
 	panelPath := flag.String("panel-path", "", "Secret URL base path for web panel (e.g. wt_8a4f2c91)")
+	webCert := flag.String("web-cert", "", "TLS certificate PEM path for HTTPS web panel")
+	webKey := flag.String("web-key", "", "TLS private key PEM path for HTTPS web panel")
 	flag.Parse()
 
 	mode := strings.ToLower(strings.TrimSpace(*srvMode))
@@ -184,7 +186,7 @@ func main() {
 				installedRooms = append(installedRooms, t)
 			}
 		}
-		tunnel.StartWebPanel(ctx, *webListen, *panelUser, pPass, *panelPath, *password, mode, *profile, installedRooms, *tunName, udpSrv, panelLogBuf)
+		tunnel.StartWebPanel(ctx, *webListen, *panelUser, pPass, *panelPath, *password, mode, *profile, installedRooms, *tunName, udpSrv, jitsiUdpSrv, *webCert, *webKey, panelLogBuf)
 	}
 
 	if mode == "turn_direct" {

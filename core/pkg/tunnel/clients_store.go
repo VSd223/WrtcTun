@@ -23,6 +23,8 @@ type ManagedClient struct {
 	LimitGB    float64 `json:"limit_gb"`
 	UsedBytes  uint64  `json:"used_bytes"`
 	ExpiryDays int     `json:"expiry_days"`
+	MaxDevices int     `json:"max_devices"`
+	SubHash    string  `json:"sub_hash"`
 	ExpiresAt  int64   `json:"expires_at"`
 	Enabled    bool    `json:"enabled"`
 	CreatedAt  int64   `json:"created_at"`
@@ -75,10 +77,18 @@ func (s *ClientStore) load() {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	dirty := false
 	for _, c := range list {
 		if c != nil && c.ID != "" {
+			if c.SubHash == "" {
+				c.SubHash = newSubHash()
+				dirty = true
+			}
 			s.clients[c.ID] = c
 		}
+	}
+	if dirty {
+		s.saveLocked()
 	}
 }
 
@@ -99,7 +109,13 @@ func newRandomClientID() string {
 	return "dev_" + hex.EncodeToString(b[:])
 }
 
-func (s *ClientStore) Create(name, roomURL, mode string, workers int, limitGB float64, expiryDays int) ManagedClient {
+func newSubHash() string {
+	var b [12]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+func (s *ClientStore) Create(name, roomURL, mode string, workers int, limitGB float64, expiryDays int, maxDevices int) ManagedClient {
 	now := time.Now().Unix()
 	if workers < 1 {
 		workers = 4
@@ -122,6 +138,8 @@ func (s *ClientStore) Create(name, roomURL, mode string, workers int, limitGB fl
 		Workers:    workers,
 		LimitGB:    limitGB,
 		ExpiryDays: expiryDays,
+		MaxDevices: maxDevices,
+		SubHash:    newSubHash(),
 		ExpiresAt:  expAt,
 		Enabled:    true,
 		CreatedAt:  now,
@@ -199,6 +217,23 @@ func (s *ClientStore) Get(id string) (ManagedClient, bool) {
 	cp := *c
 	cp.Status = cp.computeStatus(time.Now().Unix())
 	return cp, true
+}
+
+func (s *ClientStore) FindBySubHash(hash string) (ManagedClient, bool) {
+	hash = strings.TrimSpace(hash)
+	if hash == "" {
+		return ManagedClient{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, c := range s.clients {
+		if c.SubHash == hash {
+			cp := *c
+			cp.Status = cp.computeStatus(time.Now().Unix())
+			return cp, true
+		}
+	}
+	return ManagedClient{}, false
 }
 
 // SyncFromPeers updates per-device byte counters and returns tags to kick if quota/expiry exceeded.
@@ -290,6 +325,7 @@ func (s *ClientStore) SyncInstalledProtocols(mode string, rooms []string) {
 			RoomURL:   joinedRooms,
 			Mode:      sp.mode,
 			Workers:   sp.workers,
+			SubHash:   newSubHash(),
 			Enabled:   true,
 			CreatedAt: now,
 			Status:    "active",
