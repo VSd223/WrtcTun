@@ -29,6 +29,142 @@ import (
 	"wrtctun/pkg/providers"
 )
 
+// ServerVersion is the current wrtctun-server version (can be overridden via -ldflags).
+var ServerVersion = "1.1.7"
+
+const autoUpdateFlagPath = "/etc/wrtctun/autoupdate"
+
+func isAutoUpdateEnabled() bool {
+	b, err := os.ReadFile(autoUpdateFlagPath)
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(b)) == "1"
+}
+
+func setAutoUpdateEnabled(on bool) error {
+	_ = os.MkdirAll("/etc/wrtctun", 0755)
+	val := "0"
+	if on {
+		val = "1"
+	}
+	return os.WriteFile(autoUpdateFlagPath, []byte(val), 0644)
+}
+
+func compareSemver(a, b string) int {
+	parse := func(v string) [3]int {
+		v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+		parts := strings.Split(v, ".")
+		var out [3]int
+		for i := 0; i < 3 && i < len(parts); i++ {
+			n, _ := strconv.Atoi(strings.TrimFunc(parts[i], func(r rune) bool { return r < '0' || r > '9' }))
+			out[i] = n
+		}
+		return out
+	}
+	va, vb := parse(a), parse(b)
+	for i := 0; i < 3; i++ {
+		if va[i] > vb[i] {
+			return 1
+		}
+		if va[i] < vb[i] {
+			return -1
+		}
+	}
+	return 0
+}
+
+func checkLatestServerRelease(ctx context.Context) (latest string, hasUpdate bool, downloadURL string, htmlURL string, err error) {
+	arch := runtime.GOARCH
+	if arch != "arm64" {
+		arch = "amd64"
+	}
+	assetName := "wrtctun-server-linux-" + arch
+	downloadURL = "https://github.com/VSd223/WrtcTun/releases/latest/download/" + assetName
+	htmlURL = "https://github.com/VSd223/WrtcTun/releases/latest"
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/VSd223/WrtcTun/releases/latest", nil)
+	if err != nil {
+		return "", false, downloadURL, htmlURL, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "WrtcTun-Server/"+ServerVersion)
+
+	cli := &http.Client{Timeout: 12 * time.Second}
+	resp, err := cli.Do(req)
+	if err != nil {
+		return "", false, downloadURL, htmlURL, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", false, downloadURL, htmlURL, fmt.Errorf("GitHub API HTTP %d", resp.StatusCode)
+	}
+	var rel struct {
+		TagName string `json:"tag_name"`
+		HTMLURL string `json:"html_url"`
+		Assets  []struct {
+			Name               string `json:"name"`
+			BrowserDownloadURL string `json:"browser_download_url"`
+		} `json:"assets"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 256*1024)).Decode(&rel); err != nil {
+		return "", false, downloadURL, htmlURL, err
+	}
+	latest = strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
+	if rel.HTMLURL != "" {
+		htmlURL = rel.HTMLURL
+	}
+	for _, a := range rel.Assets {
+		if a.Name == assetName && a.BrowserDownloadURL != "" {
+			downloadURL = a.BrowserDownloadURL
+			break
+		}
+	}
+	hasUpdate = latest != "" && compareSemver(latest, ServerVersion) > 0
+	return latest, hasUpdate, downloadURL, htmlURL, nil
+}
+
+func applyServerSelfUpdate(ctx context.Context, downloadURL string) error {
+	if runtime.GOOS != "linux" {
+		return fmt.Errorf("автообновление бинарника поддерживается только на Linux VPS")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "WrtcTun-Server/"+ServerVersion)
+	cli := &http.Client{Timeout: 90 * time.Second}
+	resp, err := cli.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("download HTTP %d", resp.StatusCode)
+	}
+	const binPath = "/usr/local/bin/wrtctun-server"
+	tmpPath := binPath + ".new"
+	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
+	if err != nil {
+		return err
+	}
+	n, copyErr := io.Copy(f, io.LimitReader(resp.Body, 128*1024*1024))
+	_ = f.Close()
+	if copyErr != nil || n < 1024*1024 {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("неполная загрузка бинарника (%d байт): %v", n, copyErr)
+	}
+	if err := os.Chmod(tmpPath, 0755); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, binPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
+}
+
 // PanelLogBuffer keeps the last N log lines in memory for the web dashboard.
 type PanelLogBuffer struct {
 	mu    sync.Mutex
@@ -403,6 +539,8 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			"stability_pct":    stabilityPct,
 			"vpn_paused":       (udpSrv != nil && udpSrv.IsPaused()) || (jitsiUdpSrv != nil && jitsiUdpSrv.IsPaused()),
 			"panel_user":       func() string { authMu.RLock(); defer authMu.RUnlock(); return panelUser }(),
+			"server_version":   ServerVersion,
+			"auto_update":      isAutoUpdateEnabled(),
 			"tls_enabled":      webCert != "" && webKey != "",
 			"panel_domain":     func() string {
 				if strings.Contains(webCert, "/letsencrypt/live/") {
@@ -843,6 +981,94 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			_ = exec.Command("systemctl", "restart", "wrtctun-server").Run()
 		}()
 	})
+
+	mux.HandleFunc("/api/server_update", func(w http.ResponseWriter, r *http.Request) {
+		if !requireAuth(w, r) {
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method == http.MethodGet {
+			ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+			defer cancel()
+			latest, hasUpd, dlURL, relURL, err := checkLatestServerRelease(ctx)
+			if err != nil {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"ok":              false,
+					"current_version": ServerVersion,
+					"auto_update":     isAutoUpdateEnabled(),
+					"error":           err.Error(),
+				})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok":              true,
+				"current_version": ServerVersion,
+				"latest_version":  latest,
+				"has_update":      hasUpd,
+				"download_url":    dlURL,
+				"release_url":     relURL,
+				"auto_update":     isAutoUpdateEnabled(),
+			})
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Action     string `json:"action"`
+			AutoUpdate bool   `json:"auto_update"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&req)
+		if req.Action == "set_auto" {
+			if err := setAutoUpdateEnabled(req.AutoUpdate); err != nil {
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "auto_update": req.AutoUpdate})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 95*time.Second)
+		defer cancel()
+		latest, _, dlURL, _, err := checkLatestServerRelease(ctx)
+		if err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Проверка релиза: " + err.Error()})
+			return
+		}
+		if err := applyServerSelfUpdate(ctx, dlURL); err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		log.Printf("[UPDATE] Сервер обновлён до v%s, перезапуск wrtctun-server...", latest)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "version": latest})
+		go func() {
+			time.Sleep(500 * time.Millisecond)
+			_ = exec.Command("systemctl", "restart", "wrtctun-server").Run()
+		}()
+	})
+
+	if runtime.GOOS == "linux" {
+		go func() {
+			ticker := time.NewTicker(6 * time.Hour)
+			defer ticker.Stop()
+			for range ticker.C {
+				if !isAutoUpdateEnabled() {
+					continue
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 95*time.Second)
+				latest, hasUpd, dlURL, _, err := checkLatestServerRelease(ctx)
+				if err == nil && hasUpd {
+					if uErr := applyServerSelfUpdate(ctx, dlURL); uErr == nil {
+						log.Printf("[AUTO-UPDATE] Обновлено до v%s, перезапуск...", latest)
+						cancel()
+						_ = exec.Command("systemctl", "restart", "wrtctun-server").Run()
+						return
+					}
+				}
+				cancel()
+			}
+		}()
+	}
 
 	mux.HandleFunc("/api/vpn_control", func(w http.ResponseWriter, r *http.Request) {
 		if !requireAuth(w, r) {

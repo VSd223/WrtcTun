@@ -171,6 +171,7 @@
         <span id="meta" style="font-size:12px;color:var(--muted)">Загрузка...</span>
       </div>
       <div class="sb-actions">
+        <button class="btn-ok" id="updPillBtn" style="display:none" onclick="confirmAction('server_update')">Обновить ядро</button>
         <button class="btn-flat" id="vpnToggleBtn" onclick="confirmAction('vpn')">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
           Пауза VPN
@@ -291,6 +292,25 @@
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <button class="btn-pri" onclick="confirmAction('tls')">Выпустить и подключить SSL</button>
           <span id="tlsMsg" style="font-size:12px;color:var(--muted)"></span>
+        </div>
+      </div>
+
+      <div class="card" style="display:grid;gap:12px;max-width:640px">
+        <div class="card-h" style="margin:0">
+          <div class="card-t">Обновление ядра сервера</div>
+          <span id="srvVerBadge" class="tag t-blue">v1.1.7</span>
+        </div>
+        <div id="srvUpdInfo" style="font-size:12px;color:var(--muted)">Нажмите «Проверить обновления», чтобы узнать актуальную версию на GitHub Releases.</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+          <div>
+            <div style="font-size:13px;font-weight:600">Автообновление ядра</div>
+            <div style="font-size:11px;color:var(--muted)">Автоматически скачивать готовый релиз с GitHub и перезапускать сервер</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="autoUpdSwitch" onchange="toggleAutoUpdate(this.checked)"><span class="slider"></span></label>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn-flat" onclick="checkServerUpdate(false)">Проверить обновления</button>
+          <button id="srvUpdNowBtn" class="btn-ok" style="display:none" onclick="confirmAction('server_update')">Скачать и обновить</button>
         </div>
       </div>
 
@@ -531,6 +551,8 @@ async function refresh(){
   if(vBtn) vBtn.textContent=curVpnPaused?'Запустить VPN':'Пауза VPN';
   const uIn=document.getElementById('newPanelUser');
   if(uIn && !uIn.value && d.panel_user) uIn.value=d.panel_user;
+  if(d.server_version){ const sv=document.getElementById('srvVerBadge'); if(sv) sv.textContent='v'+d.server_version; }
+  const auSw=document.getElementById('autoUpdSwitch'); if(auSw && typeof d.auto_update==='boolean') auSw.checked=d.auto_update;
   const tlsB=document.getElementById('tlsBadge'), domIn=document.getElementById('panelDomainInput');
   if(tlsB){
     tlsB.className='tag '+(d.tls_enabled?'t-green':'t-gray');
@@ -761,6 +783,20 @@ function confirmAction(kind){
     document.getElementById('confTitle').textContent=curVpnPaused?'Запустить VPN-ядро?':'Поставить VPN на паузу?';
     document.getElementById('confText').textContent=curVpnPaused?'Клиенты снова смогут подключаться.':'Активные сессии будут сброшены, но панель продолжит работать.';
     document.getElementById('confOkBtn').className=curVpnPaused?'btn-ok':'btn-danger';
+  }else if(kind==='server_update'){
+    document.getElementById('confTitle').textContent='Обновить ядро сервера с GitHub?';
+    document.getElementById('confText').textContent='Панель скачает готовый бинарник wrtctun-server последнего релиза и перезапустит службу (соединение прервётся на 3–5 сек).';
+    document.getElementById('confOkBtn').className='btn-ok';
+  }else if(kind==='server_update'){
+    showToast('Скачивание и обновление ядра...');
+    const r=await fetch('api/server_update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'update'})});
+    const j=await r.json();
+    if(j.ok){
+      showToast('Обновлено до v'+(j.version||'')+'! Перезапуск...');
+      setTimeout(()=>location.reload(), 4500);
+    }else{
+      showToast('Ошибка: '+(j.error||'не удалось'));
+    }
   }else if(kind==='tls'){
     const dom=document.getElementById('panelDomainInput').value.trim();
     if(!dom){showToast('Укажите домен');return;}
@@ -799,7 +835,31 @@ async function runConfirmed(){
     await actClient(kind.replace('client_',''),cid);
   }
 }
-refresh();loadClients();setInterval(refresh,2000);setInterval(loadClients,5000);
+let latestSrvVer='';
+async function checkServerUpdate(silent){
+  const info=document.getElementById('srvUpdInfo'), btn=document.getElementById('srvUpdNowBtn'), pill=document.getElementById('updPillBtn');
+  if(!silent && info) info.textContent='Проверка GitHub Releases...';
+  try{
+    const r=await fetch('api/server_update'), j=await r.json();
+    if(!j.ok){ if(!silent && info) info.textContent='Ошибка проверки: '+(j.error||''); return; }
+    latestSrvVer=j.latest_version||'';
+    if(j.has_update){
+      if(info) info.innerHTML='<span style="color:var(--green);font-weight:600">Доступно обновление: v'+latestSrvVer+'</span> (текущая v'+j.current_version+')';
+      if(btn){ btn.style.display='inline-flex'; btn.textContent='Скачать и обновить до v'+latestSrvVer; }
+      if(pill){ pill.style.display='inline-flex'; pill.textContent='Обновить до v'+latestSrvVer; }
+    }else{
+      if(info) info.textContent='Установлена актуальная версия: v'+(j.current_version||'1.1.7')+(latestSrvVer?' (GitHub: v'+latestSrvVer+')':'');
+      if(btn) btn.style.display='none';
+      if(pill) pill.style.display='none';
+    }
+  }catch(e){ if(!silent && info) info.textContent='Ошибка сети: '+e.message; }
+}
+async function toggleAutoUpdate(on){
+  const r=await fetch('api/server_update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'set_auto',auto_update:!!on})});
+  const j=await r.json();
+  showToast(j.ok?(on?'Автообновление ядра включено':'Автообновление ядра отключено'):('Ошибка: '+(j.error||'')));
+}
+refresh();loadClients();checkServerUpdate(true);setInterval(refresh,2000);setInterval(loadClients,5000);
 </script>
 </body>
 </html>

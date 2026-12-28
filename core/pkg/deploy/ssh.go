@@ -365,3 +365,34 @@ echo CERT_ATTACHED`, dom, dom, dom)
 	logFn("[SSL] Сертификат установлен! Панель перезапущена с HTTPS для " + dom)
 	return nil
 }
+
+
+// UpdateServerBinary downloads the ready wrtctun-server binary from GitHub latest release and restarts wrtctun-server.
+func UpdateServerBinary(ctx context.Context, host, port, user, password, privateKey string, logFn func(string)) error {
+	logFn(fmt.Sprintf("[SSH] Подключение к %s@%s:%s для обновления бинарника...", user, host, port))
+	client, err := dialSSH(ctx, host, port, user, password, privateKey)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	cmd := `set -e
+ARCH=$(uname -m)
+SRV_ARCH="amd64"
+case "$ARCH" in aarch64|arm64) SRV_ARCH="arm64" ;; esac
+URL="https://github.com/VSd223/WrtcTun/releases/latest/download/wrtctun-server-linux-${SRV_ARCH}"
+echo "[UPDATE] Скачивание $URL..."
+curl -fSL --connect-timeout 15 --max-time 120 "$URL" -o /usr/local/bin/wrtctun-server.new
+chmod +x /usr/local/bin/wrtctun-server.new
+systemctl stop wrtctun-server 2>/dev/null || true
+mv /usr/local/bin/wrtctun-server.new /usr/local/bin/wrtctun-server
+systemctl start wrtctun-server
+sleep 1
+systemctl is-active wrtctun-server
+echo UPDATE_OK`
+	out, err := runCmd(client, cmd, logFn)
+	if err != nil || !strings.Contains(out, "UPDATE_OK") {
+		return fmt.Errorf("обновление бинарника не удалось: %v", err)
+	}
+	logFn("[UPDATE] Готовый бинарник сервера скачан и запущен!")
+	return nil
+}

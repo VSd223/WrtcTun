@@ -552,6 +552,50 @@ object TunnelManager {
     }
 
 
+
+    data class ServerUpdateInfo(
+        val currentVersion: String,
+        val latestVersion: String,
+        val hasUpdate: Boolean,
+        val autoUpdate: Boolean,
+    )
+
+    suspend fun checkPanelServerUpdate(panelUrl: String, panelPass: String): Result<ServerUpdateInfo> = withContext(Dispatchers.IO) {
+        runCatching {
+            val r = panelRequest(panelUrl, panelPass, "api/server_update", "GET", null)
+            ServerUpdateInfo(
+                currentVersion = r.optString("current_version", "1.1.7"),
+                latestVersion = r.optString("latest_version", ""),
+                hasUpdate = r.optBoolean("has_update", false),
+                autoUpdate = r.optBoolean("auto_update", false),
+            )
+        }
+    }
+
+    suspend fun triggerPanelServerUpdate(panelUrl: String, panelPass: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val r = panelRequest(panelUrl, panelPass, "api/server_update", "POST", """{"action":"update"}""")
+            if (!r.optBoolean("ok", false)) throw IllegalStateException(r.optString("error", "Ошибка обновления"))
+            r.optString("version", "")
+        }
+    }
+
+    suspend fun setPanelAutoUpdate(panelUrl: String, panelPass: String, enabled: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("action", "set_auto")
+                put("auto_update", enabled)
+            }
+            val r = panelRequest(panelUrl, panelPass, "api/server_update", "POST", payload.toString())
+            if (!r.optBoolean("ok", false)) throw IllegalStateException(r.optString("error", "Ошибка"))
+            r.optBoolean("auto_update", enabled)
+        }
+    }
+
+    fun serverUpdateBinary(context: Context, srvCfg: ServerDeployConfig) {
+        serverAction(context, srvCfg, "update")
+    }
+
     suspend fun fetchPanelClientConfig(panelUrl: String, panelPass: String, id: String): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
         runCatching {
             val cfgReq = JSONObject().apply {

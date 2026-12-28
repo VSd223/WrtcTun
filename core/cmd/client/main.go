@@ -212,6 +212,8 @@ func main() {
 		logCb := func(msg string) { fmt.Println("DEPLOY_LOG|" + msg) }
 		if action == "cert" {
 			err = deploy.IssuePanelCert(ctx, *sshHost, *sshPort, *sshUser, *sshPass, keyPEM, *panelDomain, logCb)
+		} else if action == "update" {
+			err = deploy.UpdateServerBinary(ctx, *sshHost, *sshPort, *sshUser, *sshPass, keyPEM, logCb)
 		} else {
 			err = deploy.ServerAction(ctx, *sshHost, *sshPort, *sshUser, *sshPass, keyPEM, action, logCb)
 		}

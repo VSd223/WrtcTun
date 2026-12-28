@@ -227,6 +227,8 @@ fun ServerTab(
         var mgrDomain by remember(managingServer?.id) { mutableStateOf(managingServer?.config?.panelDomain ?: "") }
         var mgrTlsBusy by remember(managingServer?.id) { mutableStateOf(false) }
         var mgrDeleteTarget by remember { mutableStateOf<TunnelManager.PanelDeviceItem?>(null) }
+        var mgrUpdateInfo by remember(managingServer?.id) { mutableStateOf<TunnelManager.ServerUpdateInfo?>(null) }
+        var mgrUpdatingSrv by remember(managingServer?.id) { mutableStateOf(false) }
     var mgrDevReset by remember { mutableStateOf("never") }
     var mgrLogsDevice by remember { mutableStateOf<TunnelManager.PanelDeviceItem?>(null) }
     val mgrScope = rememberCoroutineScope()
@@ -1174,6 +1176,7 @@ fun ServerTab(
                     }.onFailure {
                         mgrErr = it.message ?: "Ошибка"
                     }
+                    TunnelManager.checkPanelServerUpdate(pUrl, pPass).onSuccess { mgrUpdateInfo = it }
                 }
                 mgrLoading = false
             }
@@ -1203,6 +1206,82 @@ fun ServerTab(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    mgrUpdateInfo?.let { upd ->
+                        if (upd.hasUpdate) {
+                            Surface(
+                                color = Emerald.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, Emerald.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        "Доступно обновление сервера: v${upd.latestVersion} (сейчас v${upd.currentVersion})",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Emerald,
+                                    )
+                                    Button(
+                                        enabled = !mgrUpdatingSrv,
+                                        onClick = {
+                                            mgrUpdatingSrv = true
+                                            mgrScope.launch {
+                                                TunnelManager.triggerPanelServerUpdate(pUrl, pPass)
+                                                    .onSuccess { newV ->
+                                                        showAppNotice("Сервер обновлён до v$newV! Перезапуск...")
+                                                        kotlinx.coroutines.delay(4000)
+                                                        reloadMgr()
+                                                    }
+                                                    .onFailure { err ->
+                                                        if (srv.config.sshPass.isNotBlank() || srv.config.sshKey.isNotBlank()) {
+                                                            TunnelManager.serverUpdateBinary(context, srv.config)
+                                                            showAppNotice("Запущено обновление готового бинарника по SSH...")
+                                                        } else {
+                                                            showAppNotice("Ошибка обновления: ${err.message}")
+                                                        }
+                                                    }
+                                                mgrUpdatingSrv = false
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Emerald, contentColor = Color.Black),
+                                    ) {
+                                        Text(if (mgrUpdatingSrv) "Скачивание и обновление..." else "Скачать и обновить сервер", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, BorderDark),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Ядро v${upd.currentVersion}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                    Text("Автообновление с GitHub", fontSize = 10.sp, color = TextMuted)
+                                }
+                                Switch(
+                                    checked = upd.autoUpdate,
+                                    onCheckedChange = { on ->
+                                        mgrScope.launch {
+                                            TunnelManager.setPanelAutoUpdate(pUrl, pPass, on)
+                                                .onSuccess { resOn ->
+                                                    mgrUpdateInfo = upd.copy(autoUpdate = resOn)
+                                                    showAppNotice(if (resOn) "Автообновление сервера включено" else "Автообновление отключено")
+                                                }
+                                                .onFailure { showAppNotice("Ошибка: ${it.message}") }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
                     if (mgrErr.isNotBlank()) {
                         Text(mgrErr, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                     }
