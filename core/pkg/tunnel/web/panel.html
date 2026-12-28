@@ -327,7 +327,7 @@
 </div>
 
 <script>
-let prevUp=null, prevDn=null, prevTs=null, curUpKbs=0, curDnKbs=0, curVpnPaused=false, pendingConfirm=null, uriOut='', cachedClients=[];
+let prevUp=null, prevDn=null, prevTs=null, curUpKbs=0, curDnKbs=0, curVpnPaused=false, pendingConfirm=null, uriOut='', cachedClients=[], curDionPort='51821', curJitsiPort='51823';
 const histUp=[], histDn=[];
 function showTab(name,btn){
   document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active'));
@@ -365,6 +365,8 @@ async function refresh(){
   }
   prevUp=u.uplink_bytes||0;prevDn=u.downlink_bytes||0;prevTs=now;
   curVpnPaused=!!d.vpn_paused;
+  if(d.dion_port)curDionPort=d.dion_port;
+  if(d.jitsi_port)curJitsiPort=d.jitsi_port;
   document.getElementById('vpnDot').style.background=curVpnPaused?'#f59e0b':'#10b981';
   document.getElementById('vpnStatusTxt').textContent=curVpnPaused?'Ядро — Пауза':'Ядро — Запущено';
   document.getElementById('meta').textContent='TUN: '+d.tun+' • Профиль: '+(d.profile||'direct');
@@ -391,8 +393,8 @@ async function refresh(){
     '<div><div class="cf-k">ТЕКУЩАЯ СКОРОСТЬ</div><div class="cf-v">↑ '+(curUpKbs*8/1024).toFixed(1)+' / ↓ '+(curDnKbs*8/1024).toFixed(1)+' Mbps</div></div>';
 
   const m=(d.mode||'all').toLowerCase(), rms=d.installed_rooms||[], pt=[];
-  if(m==='all'||m==='turn_direct') pt.push('<div><span class="tag t-blue">DION TURN</span><span class="tag t-green">UDP :51821</span></div>');
-  if(m==='all'||m==='turn_postgres') pt.push('<div><span class="tag t-purple">Jitsi TURN</span><span class="tag t-green">UDP :51823</span></div>');
+  if(m==='all'||m==='turn_direct') pt.push('<div><span class="tag t-blue">DION TURN</span><span class="tag t-green">UDP :'+curDionPort+'</span></div>');
+  if(m==='all'||m==='turn_postgres') pt.push('<div><span class="tag t-purple">Jitsi TURN</span><span class="tag t-green">UDP :'+curJitsiPort+'</span></div>');
   if(m==='sfu'||m==='media_video'||(m==='all'&&rms.length)) pt.push('<div><span class="tag t-gray">SFU / WS</span> '+rms.length+' комн.</div>');
   document.getElementById('protoTags').innerHTML=pt.join('');
 
@@ -419,7 +421,7 @@ function renderClients(){
   const q=(document.getElementById('searchBox')?.value||'').toLowerCase(), now=Math.floor(Date.now()/1000);
   const cs=cachedClients.filter(c=>!q||c.name.toLowerCase().includes(q)||(c.sub_hash||'').toLowerCase().includes(q)||c.mode.toLowerCase().includes(q));
   document.getElementById('clientsBody').innerHTML=cs.length?cs.map(c=>{
-    const port=c.mode==='turn_postgres'?'51823':c.mode==='turn_direct'?'51821':'443';
+    const port=c.mode==='turn_postgres'?curJitsiPort:c.mode==='turn_direct'?curDionPort:'443';
     const pBadge=c.mode==='turn_postgres'?'<span class="tag t-purple">jitsi</span><span class="tag t-green">UDP</span>':c.mode==='turn_direct'?'<span class="tag t-blue">dion</span><span class="tag t-green">UDP</span>':'<span class="tag t-gray">'+c.mode+'</span>';
     const lim=c.limit_gb>0?c.limit_gb+' GB':'∞';
     const maxDev=c.max_devices>0?c.max_devices+' шт.':'∞';

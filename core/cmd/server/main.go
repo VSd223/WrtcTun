@@ -186,7 +186,7 @@ func main() {
 				installedRooms = append(installedRooms, t)
 			}
 		}
-		tunnel.StartWebPanel(ctx, *webListen, *panelUser, pPass, *panelPath, *password, mode, *profile, installedRooms, *tunName, udpSrv, jitsiUdpSrv, *webCert, *webKey, panelLogBuf)
+		tunnel.StartWebPanel(ctx, *webListen, *panelUser, pPass, *panelPath, *password, mode, *profile, installedRooms, *tunName, *udpListen, *jitsiListen, udpSrv, jitsiUdpSrv, *webCert, *webKey, panelLogBuf)
 	}
 
 	if mode == "turn_direct" {

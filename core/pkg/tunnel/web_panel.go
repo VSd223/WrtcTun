@@ -76,7 +76,20 @@ func (b *PanelLogBuffer) Lines() []string {
 }
 
 // StartWebPanel launches a responsive HTTP dashboard & forwarding control panel on listenAddr.
-func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelPath, tunnelPass, mode, profile string, rooms []string, tunName string, udpSrv, jitsiUdpSrv *DirectUDPServer, webCert, webKey string, logBuf *PanelLogBuffer) {
+func extractPort(listen, def string) string {
+	listen = strings.TrimSpace(listen)
+	if _, p, err := net.SplitHostPort(listen); err == nil && p != "" {
+		return p
+	}
+	if strings.HasPrefix(listen, ":") && len(listen) > 1 {
+		return strings.TrimPrefix(listen, ":")
+	}
+	return def
+}
+
+func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelPath, tunnelPass, mode, profile string, rooms []string, tunName, udpListen, jitsiListen string, udpSrv, jitsiUdpSrv *DirectUDPServer, webCert, webKey string, logBuf *PanelLogBuffer) {
+	dionPort := extractPort(udpListen, "51821")
+	jitsiPort := extractPort(jitsiListen, "51823")
 	if strings.TrimSpace(listenAddr) == "" {
 		return
 	}
@@ -127,9 +140,9 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 		if h, _, err := net.SplitHostPort(host); err == nil {
 			host = h
 		}
-		port := "51821"
+		port := dionPort
 		if strings.EqualFold(c.Mode, "turn_postgres") {
-			port = "51823"
+			port = jitsiPort
 		}
 		cfgObj := map[string]any{
 			"v":        3,
@@ -374,6 +387,8 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 
 		resp := map[string]any{
 			"mode":             mode,
+			"dion_port":        dionPort,
+			"jitsi_port":       jitsiPort,
 			"tun":              tunName,
 			"uptime_sec":       int64(time.Since(startedAt).Seconds()),
 			"goroutines":       runtime.NumGoroutine(),
