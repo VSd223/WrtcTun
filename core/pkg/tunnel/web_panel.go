@@ -30,7 +30,7 @@ import (
 )
 
 // ServerVersion is the current wrtctun-server version (can be overridden via -ldflags).
-var ServerVersion = "1.1.7"
+var ServerVersion = "1.1.8"
 
 const autoUpdateFlagPath = "/etc/wrtctun/autoupdate"
 
@@ -165,6 +165,58 @@ func applyServerSelfUpdate(ctx context.Context, downloadURL string) error {
 	return nil
 }
 
+
+func generateRoomsForMode(parentCtx context.Context, modeOrProv string, count int) []string {
+	if count < 1 {
+		count = 1
+	}
+	if count > 10 {
+		count = 10
+	}
+	m := strings.ToLower(strings.TrimSpace(modeOrProv))
+	prov := "dion"
+	if m == "jitsi" || m == "turn_postgres" {
+		prov = "jitsi"
+	} else if m == "ktalk" || m == "sfu" || m == "media_video" || m == "ws" || m == "ws_turbo" || m == "split_ws" {
+		prov = "ktalk"
+	}
+	gCtx, gCancel := context.WithTimeout(parentCtx, 10*time.Second)
+	defer gCancel()
+	cfg := config.DirectProfile()
+	cfg.InsecureTLS = true
+	var rooms []string
+	var roomsMu sync.Mutex
+	if prov == "jitsi" {
+		for i := 0; i < count; i++ {
+			var rb [4]byte
+			_, _ = rand.Read(rb[:])
+			rooms = append(rooms, "wrtc://jitsi.postgrespro.ru/wt-"+hex.EncodeToString(rb[:]))
+		}
+	} else if prov == "dion" {
+		providers.DiscoverDionRooms(gCtx, nil, cfg, func(roomURL string, turnCount int, ms int64) {
+			roomsMu.Lock()
+			if len(rooms) < count && roomURL != "" {
+				rooms = append(rooms, roomURL)
+				if len(rooms) >= count {
+					gCancel()
+				}
+			}
+			roomsMu.Unlock()
+		}, nil, func(vCtx context.Context, info *providers.DionJoinInfo) bool {
+			return VerifyDionTurn(vCtx, info, cfg.InsecureTLS)
+		})
+	} else {
+		domains := []string{"n4h2vol5.ktalk.ru", "talk.ktalk.ru", "meet.ktalk.ru", "demo.ktalk.ru", "open.ktalk.ru"}
+		for i := 0; i < count*2 && len(rooms) < count; i++ {
+			dom := domains[i%len(domains)]
+			if u, err := providers.CreateKonturTalkRoom(gCtx, dom, cfg); err == nil && u != "" {
+				rooms = append(rooms, u)
+			}
+		}
+	}
+	return rooms
+}
+
 // PanelLogBuffer keeps the last N log lines in memory for the web dashboard.
 type PanelLogBuffer struct {
 	mu    sync.Mutex
@@ -236,6 +288,16 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 	startedAt := time.Now()
 	mux := http.NewServeMux()
 	clientStore := NewClientStore()
+	authCheck := func(clientID, devicePass string) (bool, string) {
+		_, ok, reason := clientStore.ValidateDevicePass(devicePass)
+		return ok, reason
+	}
+	if udpSrv != nil {
+		udpSrv.SetAuthValidator(authCheck)
+	}
+	if jitsiUdpSrv != nil {
+		jitsiUdpSrv.SetAuthValidator(authCheck)
+	}
 	clientStore.SyncInstalledProtocols(mode, rooms)
 
 	combinedSnapshot := func() DirectServerSnapshot {
@@ -296,7 +358,8 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			"turn_bal": true,
 			"host":     host,
 			"udp":      host + ":" + port,
-			"uid":      c.SubHash,
+			"uid":         c.SubHash,
+			"device_pass": c.Pass,
 		}
 		b, _ := json.MarshalIndent(cfgObj, "", "  ")
 		compact, _ := json.Marshal(cfgObj)
@@ -539,6 +602,7 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			"stability_pct":    stabilityPct,
 			"vpn_paused":       (udpSrv != nil && udpSrv.IsPaused()) || (jitsiUdpSrv != nil && jitsiUdpSrv.IsPaused()),
 			"panel_user":       func() string { authMu.RLock(); defer authMu.RUnlock(); return panelUser }(),
+			"tunnel_pass":      tunnelPass,
 			"server_version":   ServerVersion,
 			"auto_update":      isAutoUpdateEnabled(),
 			"tls_enabled":      webCert != "" && webKey != "",
@@ -616,7 +680,13 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 		}
 		switch req.Action {
 		case "create":
-			c := clientStore.Create(req.Name, req.RoomURL, req.Mode, req.Workers, req.LimitGB, req.ExpiryDays, req.ExpiresAt, req.MaxDevices, req.ResetPeriod)
+			roomVal := strings.TrimSpace(req.RoomURL)
+			if roomVal == "" {
+				if autoRooms := generateRoomsForMode(r.Context(), req.Mode, 2); len(autoRooms) > 0 {
+					roomVal = strings.Join(autoRooms, ", ")
+				}
+			}
+			c := clientStore.Create(req.Name, roomVal, req.Mode, req.Workers, req.LimitGB, req.ExpiryDays, req.ExpiresAt, req.MaxDevices, req.ResetPeriod)
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "client": c})
 		case "edit":
 			c, ok := clientStore.Update(req.ID, req.Name, req.RoomURL, req.Mode, req.Workers, req.LimitGB, req.ExpiresAt, req.MaxDevices, req.ResetPeriod)
@@ -839,8 +909,10 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			return
 		}
 		var req struct {
-			Username string `json:"username"`
-			Password string `json:"password"`
+			OldUsername string `json:"old_username"`
+			OldPassword string `json:"old_password"`
+			Username    string `json:"username"`
+			Password    string `json:"password"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 2048)).Decode(&req); err != nil {
 			http.Error(w, "Bad request", http.StatusBadRequest)
@@ -850,10 +922,17 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 		newPass := strings.TrimSpace(req.Password)
 		if newPass == "" {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = fmt.Fprint(w, `{"ok":false,"error":"Пароль не может быть пустым"}`)
+			_, _ = fmt.Fprint(w, `{"ok":false,"error":"Новый пароль не может быть пустым"}`)
 			return
 		}
 		authMu.Lock()
+		if subtle.ConstantTimeCompare([]byte(strings.TrimSpace(req.OldUsername)), []byte(panelUser)) != 1 ||
+			subtle.ConstantTimeCompare([]byte(strings.TrimSpace(req.OldPassword)), []byte(panelPass)) != 1 {
+			authMu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprint(w, `{"ok":false,"error":"Неверный старый логин или пароль"}`)
+			return
+		}
 		if newUser != "" {
 			panelUser = newUser
 		}

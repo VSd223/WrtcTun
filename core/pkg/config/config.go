@@ -57,7 +57,8 @@ type WrtcConfig struct {
 	TurnsProxyPriority    bool
 	InsecureTLS           bool
 	TurnProto             string // auto | mixed | both | tcp | udp
-	TurnBalance           bool   // distribute workers evenly across all TURN hosts
+	TurnBalance           bool
+	DevicePass            string   // distribute workers evenly across all TURN hosts
 
 	// MTU, VP8 micro-batching & EDT micro-pacer
 	VideoMtuOverhead         int

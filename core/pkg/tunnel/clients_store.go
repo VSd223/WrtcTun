@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -27,6 +28,7 @@ type ManagedClient struct {
 	ExpiryDays int     `json:"expiry_days"`
 	MaxDevices  int     `json:"max_devices"`
 	SubHash     string  `json:"sub_hash"`
+	Pass        string  `json:"pass,omitempty"`
 	ResetPeriod string   `json:"reset_period"`
 	NextResetAt int64    `json:"next_reset_at"`
 	Logs        []string `json:"logs,omitempty"`
@@ -89,6 +91,10 @@ func (s *ClientStore) load() {
 				c.SubHash = newSubHash()
 				dirty = true
 			}
+			if c.Pass == "" {
+				c.Pass = newDevicePass()
+				dirty = true
+			}
 			s.clients[c.ID] = c
 		}
 	}
@@ -112,6 +118,20 @@ func newRandomClientID() string {
 	var b [3]byte
 	_, _ = rand.Read(b[:])
 	return "dev_" + hex.EncodeToString(b[:])
+}
+
+func newDevicePass() string {
+	const alpha = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789"
+	var lenB [1]byte
+	_, _ = rand.Read(lenB[:])
+	n := 8 + int(lenB[0])%9 // 8..16 chars
+	var b [16]byte
+	_, _ = rand.Read(b[:n])
+	out := make([]byte, n)
+	for i := 0; i < n; i++ {
+		out[i] = alpha[int(b[i])%len(alpha)]
+	}
+	return string(out)
 }
 
 func newSubHash() string {
@@ -173,6 +193,7 @@ func (s *ClientStore) Create(name, roomURL, mode string, workers int, limitGB fl
 		ExpiryDays:  expiryDays,
 		MaxDevices:  maxDevices,
 		SubHash:     newSubHash(),
+		Pass:        newDevicePass(),
 		ResetPeriod: resetPeriod,
 		NextResetAt: nextResetTimestamp(resetPeriod, now),
 		ExpiresAt:   expAt,
@@ -449,4 +470,43 @@ func (s *ClientStore) SyncInstalledProtocols(mode string, rooms []string) {
 		}
 	}
 	s.saveLocked()
+}
+
+
+func (s *ClientStore) ValidateDevicePass(devicePass string) (ManagedClient, bool, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().Unix()
+	if len(s.clients) == 0 {
+		return ManagedClient{}, false, "в панели не создано ни одного устройства"
+	}
+	dp := strings.TrimSpace(devicePass)
+	if dp == "" {
+		return ManagedClient{}, false, "требуется пароль устройства"
+	}
+	for _, c := range s.clients {
+		if c.Pass != "" && subtle.ConstantTimeCompare([]byte(c.Pass), []byte(dp)) == 1 {
+			c.Status = c.computeStatus(now)
+			if !c.Enabled {
+				s.addLogLocked(c, "Вход отклонён: устройство отключено")
+				s.saveLocked()
+				return *c, false, "устройство отключено"
+			}
+			if c.Status == "expired" {
+				s.addLogLocked(c, "Вход отклонён: срок действия истёк")
+				s.saveLocked()
+				return *c, false, "срок действия истёк"
+			}
+			if c.Status == "limit_reached" {
+				s.addLogLocked(c, "Вход отклонён: исчерпан лимит ГБ")
+				s.saveLocked()
+				return *c, false, "исчерпан лимит трафика"
+			}
+			c.LastSeen = now
+			s.addLogLocked(c, "Успешная авторизация по паролю устройства")
+			s.saveLocked()
+			return *c, true, ""
+		}
+	}
+	return ManagedClient{}, false, "неверный пароль устройства"
 }

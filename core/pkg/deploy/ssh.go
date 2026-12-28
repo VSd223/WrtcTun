@@ -25,6 +25,9 @@ type DeployConfig struct {
 	Profile        string
 	ServerMode     string
 	DeployPanel    bool
+	PanelUser      string
+	PanelPass      string
+	PanelPort      int
 	PanelDomain    string
 	MTU            int
 }
@@ -124,6 +127,21 @@ func DeployAndStart(ctx context.Context, cfg DeployConfig, logFn func(string)) e
 		iface = "eth0"
 	}
 	logFn("[2/6] Внешний интерфейс: " + iface)
+	panelPort := cfg.PanelPort
+	if cfg.DeployPanel {
+		if panelPort <= 0 || panelPort > 65535 {
+			var prb [2]byte
+			_, _ = rand.Read(prb[:])
+			panelPort = 15000 + (int(prb[0])<<8|int(prb[1]))%40000
+		}
+		logFn(fmt.Sprintf("[2/6] Проверка порта панели :%d на занятость...", panelPort))
+		chkCmd := fmt.Sprintf(`(ss -tlnp 2>/dev/null || netstat -tlnp 2>/dev/null || true) | grep -E '(:|\.)%d\b' | grep -v 'wrtctun-server' || true`, panelPort)
+		busyOut, _ := runCmd(client, chkCmd, nil)
+		if strings.TrimSpace(busyOut) != "" {
+			return fmt.Errorf("порт панели :%d уже занят другим процессом (%s). Укажите другой порт!", panelPort, strings.TrimSpace(busyOut))
+		}
+		logFn(fmt.Sprintf("[2/6] Порт :%d свободен.", panelPort))
+	}
 
 	logFn("[3/6] Остановка старого сервиса и сборка wrtctun-server из исходников GitHub...")
 	_, _ = runCmd(client, "systemctl stop wrtctun-server 2>/dev/null || true", nil)
@@ -206,16 +224,31 @@ echo BUILD_OK`, srvArch)
 	panelPath := ""
 	panelArgs := ""
 	if cfg.DeployPanel {
-		existingCreds, _ := runCmd(client, `sed -n 's/.*-panel-user "\([^"]*\)" -panel-pass "\([^"]*\)".*/\1|\2/p' /etc/systemd/system/wrtctun-server.service 2>/dev/null | head -n 1`, nil)
-		parts := strings.SplitN(strings.TrimSpace(existingCreds), "|", 2)
-		if len(parts) == 2 && strings.TrimSpace(parts[0]) != "" && strings.TrimSpace(parts[1]) != "" {
-			panelUser = strings.TrimSpace(parts[0])
-			panelPass = strings.TrimSpace(parts[1])
-			logFn("[PANEL] Сохранены текущие учётные данные панели")
-		} else {
+		if strings.TrimSpace(cfg.PanelUser) != "" {
+			panelUser = strings.TrimSpace(cfg.PanelUser)
+		}
+		if strings.TrimSpace(cfg.PanelPass) != "" {
+			panelPass = strings.TrimSpace(cfg.PanelPass)
+		}
+		if panelUser == "" || panelPass == "" {
+			existingCreds, _ := runCmd(client, `sed -n 's/.*-panel-user "\([^"]*\)" -panel-pass "\([^"]*\)".*/\1|\2/p' /etc/systemd/system/wrtctun-server.service 2>/dev/null | head -n 1`, nil)
+			parts := strings.SplitN(strings.TrimSpace(existingCreds), "|", 2)
+			if len(parts) == 2 && strings.TrimSpace(parts[0]) != "" && strings.TrimSpace(parts[1]) != "" {
+				if panelUser == "" {
+					panelUser = strings.TrimSpace(parts[0])
+				}
+				if panelPass == "" {
+					panelPass = strings.TrimSpace(parts[1])
+				}
+				logFn("[PANEL] Сохранены текущие учётные данные панели")
+			}
+		}
+		if panelUser == "" {
 			var ub [2]byte
 			_, _ = rand.Read(ub[:])
 			panelUser = "admin_" + hex.EncodeToString(ub[:])
+		}
+		if panelPass == "" {
 			const alpha = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789"
 			var pb [14]byte
 			_, _ = rand.Read(pb[:])
@@ -261,9 +294,9 @@ LimitNOFILE=65535
 
 [Install]
 WantedBy=multi-user.target
-`, srvMode, strings.Join(strings.FieldsFunc(cfg.RoomURL, func(r rune) bool { return r == ',' || r == '\n' || r == '\r' || r == ';' || r == ' ' || r == '\t' }), ","), cfg.TunnelPassword, prof, mtu, func() string { if cfg.DeployPanel { return ":8088" }; return "" }(), panelArgs)
+`, srvMode, func() string { if cfg.DeployPanel && srvMode == "all" { return "" }; return strings.Join(strings.FieldsFunc(cfg.RoomURL, func(r rune) bool { return r == ',' || r == '\n' || r == '\r' || r == ';' || r == ' ' || r == '\t' }), ",") }(), cfg.TunnelPassword, prof, mtu, func() string { if cfg.DeployPanel { return fmt.Sprintf(":%d", panelPort) }; return "" }(), panelArgs)
 
-	unitCmd := fmt.Sprintf("cat <<'EOF' > /etc/systemd/system/wrtctun-server.service\n%sEOF\nsystemctl daemon-reload && systemctl enable --now wrtctun-server", unit)
+	unitCmd := fmt.Sprintf("cat <<'EOF' > /etc/systemd/system/wrtctun-server.service\n%sEOF\nsystemctl daemon-reload && systemctl enable wrtctun-server && systemctl restart wrtctun-server", unit)
 	if _, err := runCmd(client, unitCmd, logFn); err != nil {
 		return fmt.Errorf("systemd setup failed: %w", err)
 	}
@@ -272,19 +305,27 @@ WantedBy=multi-user.target
 	if cfg.DeployPanel {
 		dom := sanitizeDomain(cfg.PanelDomain)
 		if dom != "" && strings.Contains(panelArgs, "-web-cert") {
-			logFn(fmt.Sprintf("[PANEL] Веб-панель: https://%s:8088/%s/", dom, panelPath))
+			logFn(fmt.Sprintf("[PANEL] Веб-панель: https://%s:%d/%s/", dom, panelPort, panelPath))
 		} else {
-			logFn(fmt.Sprintf("[PANEL] Веб-панель: http://%s:8088/%s/", cfg.Host, panelPath))
+			logFn(fmt.Sprintf("[PANEL] Веб-панель: http://%s:%d/%s/", cfg.Host, panelPort, panelPath))
 		}
 		logFn(fmt.Sprintf("[PANEL] Логин: %s | Пароль: %s (хранится 30 дней)", panelUser, panelPass))
 	} else {
 		logFn("[PANEL] Веб-панель отключена (не устанавливалась)")
 	}
-	time.Sleep(1500 * time.Millisecond)
-	status, err := runCmd(client, "systemctl is-active wrtctun-server", logFn)
-	_, _ = runCmd(client, "journalctl -u wrtctun-server -n 12 --no-pager", logFn)
-	if err != nil || strings.TrimSpace(status) != "active" {
-		return fmt.Errorf("сервис wrtctun-server не активен (%s)", status)
+	var status string
+	for i := 0; i < 4; i++ {
+		time.Sleep(2 * time.Second)
+		st, _ := runCmd(client, "systemctl is-active wrtctun-server", nil)
+		status = strings.TrimSpace(st)
+		if status == "active" {
+			break
+		}
+	}
+	logFn("[6/6] Статус сервиса: " + status)
+	jOut, _ := runCmd(client, "journalctl -u wrtctun-server -n 15 --no-pager", logFn)
+	if status != "active" {
+		return fmt.Errorf("сервис wrtctun-server не активен (%s): %s", status, jOut)
 	}
 	logFn("[ГОТОВО] Сервер WrtcTun установлен и запущен!")
 	return nil

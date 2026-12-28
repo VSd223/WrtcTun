@@ -375,8 +375,8 @@ fun WrtcTunApp(importedCfgTrigger: Int = 0) {
                         srvCfg = it
                         TunnelManager.saveServerConfig(context, it)
                     },
-                    onDeploy = { selectedRooms -> TunnelManager.deployServer(context, srvCfg, selectedRooms) },
-                    onAction = { act -> TunnelManager.serverAction(context, srvCfg, act) },
+                    onDeploy = { selectedRooms -> TunnelManager.deployServer(context, TunnelManager.loadServerConfig(context), selectedRooms) },
+                    onAction = { act -> TunnelManager.serverAction(context, TunnelManager.loadServerConfig(context), act) },
                     onApplyToClient = {
                         val host = srvCfg.sshHost.trim()
                         val hostKey = host.ifBlank { "local" }

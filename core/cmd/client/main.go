@@ -98,6 +98,7 @@ func main() {
 	serverTCP := flag.String("server-tcp", "", "Server TCP ip:port for tcp_direct mode")
 	tunFdSock := flag.String("tun-fd-sock", "", "Abstract unix socket for Android TUN fd (SCM_RIGHTS)")
 	deviceID := flag.String("device-id", "android-client", "Unique client/device ID")
+	devicePass := flag.String("device-pass", "", "Per-device tunnel password")
 	workers := flag.Int("workers", 1, "Number of parallel workers (1..36)")
 	sshHost := flag.String("ssh-host", "", "VPS IP/host for SSH deploy")
 	sshPort := flag.String("ssh-port", "22", "VPS SSH port")
@@ -108,6 +109,9 @@ func main() {
 	srvMode := flag.String("srv-mode", "all", "Server mode for deploy: all | turn_direct | sfu")
 	deployPanel := flag.Bool("panel", true, "Install web panel on :8088")
 	panelDomain := flag.String("panel-domain", "", "Domain for Let's Encrypt HTTPS web panel during deploy")
+	panelUserFlag := flag.String("panel-user", "", "Custom web panel username during deploy")
+	panelPassFlag := flag.String("panel-pass", "", "Custom web panel password during deploy")
+	panelPortFlag := flag.Int("panel-port", 0, "Custom web panel port during deploy (0 = random free port)")
 	adBlock := flag.Bool("adblock", false, "Enable local DNS adblock on TUN")
 	socksListen := flag.String("socks-listen", "127.0.0.1:10808", "Local SOCKS5 listen addr for -mode proxy")
 	httpListen := flag.String("http-listen", "127.0.0.1:10809", "Local HTTP proxy listen addr for -mode proxy")
@@ -197,6 +201,9 @@ func main() {
 			Profile:        *profile,
 			ServerMode:     *srvMode,
 			DeployPanel:    *deployPanel,
+			PanelUser:      *panelUserFlag,
+			PanelPass:      *panelPassFlag,
+			PanelPort:      *panelPortFlag,
 			PanelDomain:    *panelDomain,
 			MTU:            1400,
 		}, func(msg string) {
@@ -256,6 +263,7 @@ func main() {
 	}
 	cfg.JvbUseTurn = *useTurn
 	cfg.InsecureTLS = *insecureTLS
+	cfg.DevicePass = *devicePass
 	cfg.TurnProto = *turnProto
 	cfg.TurnBalance = *turnBalance
 

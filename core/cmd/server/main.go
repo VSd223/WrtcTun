@@ -82,7 +82,10 @@ func main() {
 			srvs = append(srvs, eng)
 		}
 		if len(srvs) == 0 {
-			log.Fatalf("[SERVER] no SFU rooms initialized from %q", *roomURL)
+			if mode == "sfu" {
+				log.Fatalf("[SERVER] no SFU rooms initialized from %q", *roomURL)
+			}
+			log.Printf("[SERVER] Warning: SFU rooms failed (%q), continuing with TURN + Web Panel", *roomURL)
 		}
 		log.Printf("[SERVER] Initialized %d SFU room(s)", len(srvs))
 	}
@@ -238,5 +241,9 @@ func main() {
 			}
 		}(s)
 	}
-	srvWg.Wait()
+	if len(srvs) > 0 {
+		srvWg.Wait()
+	} else {
+		<-ctx.Done()
+	}
 }

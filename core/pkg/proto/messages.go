@@ -53,6 +53,7 @@ type AuthRequest struct {
 	PreferWS        bool   `json:"prefer_ws,omitempty"`
 	TxOnly          bool   `json:"tx_only,omitempty"`
 	RelayAddr       string `json:"relay_addr,omitempty"`
+	DevicePass      string `json:"device_pass,omitempty"`
 }
 
 // AuthResponse is returned by the server with assigned tunnel IP, DNS, and WRTC_TUN_MTU.

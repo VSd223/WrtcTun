@@ -46,6 +46,10 @@
   .kpi-sub{font-size:11px;color:var(--muted)}
   .kpi-line{position:absolute;left:0;right:0;bottom:0;height:3px;background:#1e293b}
   .kpi-line>div{height:100%;background:var(--blue);transition:width .5s ease}
+  .donut-wrap{display:flex;align-items:center;gap:12px}
+  svg.donut{width:54px;height:54px;flex-shrink:0;transform:rotate(-90deg)}
+  .donut-bg{fill:none;stroke:#1e293b;stroke-width:3.6}
+  .donut-fg{fill:none;stroke-width:3.6;stroke-linecap:round;transition:stroke-dasharray .45s ease}
 
   .dash-mid{display:grid;grid-template-columns:2fr 1fr;gap:12px}
   .card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px;min-width:0}
@@ -204,7 +208,7 @@
         <div class="card" style="display:grid;align-content:start;gap:12px">
           <div class="card-t">Активные подключения</div>
           <div style="font-size:34px;font-weight:800;line-height:1" id="onlineBig">0</div>
-          <div style="font-size:12px;color:var(--muted)" id="workersBig">Воркеров активно: 0</div>
+          <div style="font-size:12px;color:var(--muted)" id="workersBig">Всего устройств: 0</div>
           <div style="border-top:1px solid var(--border);padding-top:10px;display:grid;gap:6px" id="protoTags"></div>
         </div>
       </div>
@@ -214,7 +218,7 @@
       <div class="card">
         <div class="card-h"><div class="card-t">Подключённые устройства в реальном времени</div></div>
         <div class="tbl-wrap">
-          <table><thead><tr><th>Устройство (Client ID)</th><th>TUN IP</th><th>Трафик (TX / RX)</th><th>Воркеры</th><th>Пинг</th><th></th></tr></thead><tbody id="peers"></tbody></table>
+          <table><thead><tr><th>Устройство (Client ID)</th><th>TUN IP</th><th>Трафик (TX / RX)</th><th>Пинг</th><th></th></tr></thead><tbody id="peers"></tbody></table>
         </div>
       </div>
     </section>
@@ -274,10 +278,12 @@
     <section id="tab-system" class="tab">
       <div class="card" style="display:grid;gap:12px;max-width:640px">
         <div class="card-t">Безопасность панели</div>
-        <div class="frow"><div class="flab">Новый логин</div><input id="newPanelUser" placeholder="admin"></div>
+        <div class="frow"><div class="flab">Старый логин</div><input id="oldPanelUser" placeholder="Текущий логин"></div>
+        <div class="frow"><div class="flab">Старый пароль</div><input id="oldPanelPass" type="password" placeholder="Текущий пароль"></div>
+        <div class="frow"><div class="flab">Новый логин</div><input id="newPanelUser" placeholder="Новый логин"></div>
         <div class="frow"><div class="flab">Новый пароль</div><input id="newPanelPass" type="password" placeholder="Новый пароль"></div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-          <button class="btn-pri" onclick="savePanelAuth()">Сохранить доступ</button>
+          <button class="btn-pri" onclick="savePanelAuth()">Изменить логин и пароль</button>
           <span id="authMsg" style="font-size:12px;color:var(--green)"></span>
         </div>
       </div>
@@ -337,12 +343,17 @@
     </div>
     <div id="mp-base" class="mpane active">
       <div class="frow"><div class="flab">Примечание</div><input id="cName" placeholder="Например: iPhone-15"></div>
-      <div class="frow"><div class="flab">Протокол</div>
-        <select id="cMode">
-          <option value="turn_direct">TURN Direct — DION (:51821)</option>
-          <option value="turn_postgres">TURN Direct — Jitsi / PostgresPro (:51823)</option>
-          <option value="media_video">Видео (SFU)</option>
-          <option value="ws">WS</option>
+      <div class="frow"><div class="flab">Сервис</div>
+        <select id="cMode" onchange="toggleKtalkSub()">
+          <option value="turn_direct">DION (TURN :51821)</option>
+          <option value="turn_postgres">Jitsi / PostgresPro (TURN :51823)</option>
+          <option value="ktalk">Kontur.Talk (Звонок)</option>
+        </select>
+      </div>
+      <div class="frow" id="ktalkSubRow" style="display:none"><div class="flab">Транспорт звонка</div>
+        <select id="cKtalkSub">
+          <option value="media_video">Видео (SFU) — рекомендуется</option>
+          <option value="ws">WebSocket (WS)</option>
           <option value="ws_turbo">WS Турбо</option>
           <option value="split_ws">Split WS</option>
         </select>
@@ -350,7 +361,7 @@
       <div class="frow"><div class="flab">Воркеры (потоки)</div><input id="cWorkers" type="number" value="4" min="1" max="36"></div>
     </div>
     <div id="mp-calls" class="mpane">
-      <div style="font-size:12px;color:var(--muted)">Для DION и Jitsi можно оставить пустым — клиент сгенерирует сам, либо сгенерируйте сразу несколько ссылок в пул.</div>
+      <div style="font-size:12px;color:var(--muted)">Если оставить пустым — при создании автоматически добавятся 2 свежих звонка под выбранный метод!</div>
       <textarea id="cRooms" placeholder="Ссылки на звонки (через запятую)..."></textarea>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <span style="font-size:12px;color:var(--muted)">Кол-во:</span>
@@ -489,12 +500,13 @@ function openCreateModal(){
   document.getElementById('createSubmitBtn').textContent='Создать';
   document.getElementById('cName').value='';
   document.getElementById('cMode').value='turn_direct';
+  toggleKtalkSub();
   document.getElementById('cWorkers').value=4;
   document.getElementById('cRooms').value='';
-  document.getElementById('cLimit').value=50;
+  document.getElementById('cLimit').value=0;
   document.getElementById('cResetPeriod').value='never';
   document.getElementById('cMaxDev').value=0;
-  setExpDays(30);
+  setExpDays(0);
   switchMTab('base',document.querySelector('.mtab'));
   document.getElementById('createModal').style.display='grid';
 }
@@ -505,7 +517,14 @@ function openEditModal(id){
   document.getElementById('createModalTitle').textContent='Редактировать: '+c.name;
   document.getElementById('createSubmitBtn').textContent='Сохранить';
   document.getElementById('cName').value=c.name||'';
-  document.getElementById('cMode').value=c.mode||'turn_direct';
+  const km=['media_video','ws','ws_turbo','split_ws'];
+  if(km.includes(c.mode)){
+    document.getElementById('cMode').value='ktalk';
+    document.getElementById('cKtalkSub').value=c.mode;
+  }else{
+    document.getElementById('cMode').value=c.mode||'turn_direct';
+  }
+  toggleKtalkSub();
   document.getElementById('cWorkers').value=c.workers||4;
   document.getElementById('cRooms').value=c.room_url||'';
   document.getElementById('cLimit').value=c.limit_gb||0;
@@ -515,6 +534,7 @@ function openEditModal(id){
   switchMTab('base',document.querySelector('.mtab'));
   document.getElementById('createModal').style.display='grid';
 }
+function toggleKtalkSub(){ const r=document.getElementById('ktalkSubRow'); if(r) r.style.display=(document.getElementById('cMode').value==='ktalk')?'grid':'none'; }
 function closeModal(id){ document.getElementById(id).style.display='none'; }
 function fmtB(b){if(b<1024)return b+' B';if(b<1048576)return (b/1024).toFixed(1)+' KB';if(b<1073741824)return (b/1048576).toFixed(2)+' MB';return (b/1073741824).toFixed(2)+' GB';}
 function fmtUptime(s){const d=Math.floor(s/86400),h=Math.floor((s%86400)/3600),m=Math.floor((s%3600)/60);return (d?d+'d ':'')+(h?h+'h ':'')+m+'m';}
@@ -540,17 +560,18 @@ async function refresh(){
   curVpnPaused=!!d.vpn_paused;
   if(d.dion_port)curDionPort=d.dion_port;
   if(d.jitsi_port)curJitsiPort=d.jitsi_port;
-  document.getElementById('vpnDot').style.background=curVpnPaused?'#f59e0b':'#10b981';
-  document.getElementById('vpnStatusTxt').textContent=curVpnPaused?'Ядро — Пауза':'Ядро — Запущено';
+  document.getElementById('vpnDot').style.background=curVpnPaused?'#f43f5e':'#10b981';
+  document.getElementById('vpnStatusTxt').textContent=curVpnPaused?'VPN-доступ отключён (для всех)':'Ядро — Запущено';
   document.getElementById('meta').textContent='TUN: '+d.tun+' • Профиль: '+(d.profile||'direct');
   document.getElementById('modeFoot').textContent=d.mode||'all';
   document.getElementById('speedNow').textContent='↑ '+curUpKbs.toFixed(1)+' KB/s • ↓ '+curDnKbs.toFixed(1)+' KB/s';
   document.getElementById('onlineBig').textContent=d.users_online||0;
-  document.getElementById('workersBig').textContent='Активных воркеров: '+(d.workers_active||0);
+  document.getElementById('workersBig').textContent='Активно сейчас: '+(d.users_online||0)+' • Макс. устройств: '+(cachedClients.length||'∞');
   const vBtn=document.getElementById('vpnToggleBtn');
-  if(vBtn) vBtn.textContent=curVpnPaused?'Запустить VPN':'Пауза VPN';
+  if(vBtn) vBtn.textContent=curVpnPaused?'Включить VPN':'Отключить VPN';
   const uIn=document.getElementById('newPanelUser');
   if(uIn && !uIn.value && d.panel_user) uIn.value=d.panel_user;
+  const ouIn=document.getElementById('oldPanelUser'); if(ouIn && !ouIn.value && d.panel_user) ouIn.value=d.panel_user;
   if(d.server_version){ const sv=document.getElementById('srvVerBadge'); if(sv) sv.textContent='v'+d.server_version; }
   const auSw=document.getElementById('autoUpdSwitch'); if(auSw && typeof d.auto_update==='boolean') auSw.checked=d.auto_update;
   const tlsB=document.getElementById('tlsBadge'), domIn=document.getElementById('panelDomainInput');
@@ -561,12 +582,13 @@ async function refresh(){
   if(domIn && !domIn.value && d.panel_domain) domIn.value=d.panel_domain;
 
   const cpu=Number(d.cpu_pct||0), ram=Number(d.sys_ram_pct||0), stab=Number(d.stability_pct||100);
-  const kpi=(icon,title,val,sub,pct,col)=>'<div class="kpi"><div class="kpi-top">'+icon+title+'</div><div class="kpi-val">'+val+'</div><div class="kpi-sub">'+sub+'</div><div class="kpi-line"><div style="width:'+Math.max(2,Math.min(100,pct))+'%;background:'+col+'"></div></div></div>';
+  const donut=(title,val,sub,pct,col)=>{const p=Math.max(2,Math.min(100,pct));return '<div class="kpi"><div class="donut-wrap"><svg class="donut" viewBox="0 0 36 36"><circle class="donut-bg" cx="18" cy="18" r="15.9"/><circle class="donut-fg" cx="18" cy="18" r="15.9" stroke="'+col+'" stroke-dasharray="'+p.toFixed(1)+' 100"/></svg><div><div class="kpi-top">'+title+'</div><div class="kpi-val" style="font-size:21px">'+val+'</div><div class="kpi-sub">'+sub+'</div></div></div></div>';};
+  const onl=d.users_online||0, totC=cachedClients.length;
   document.getElementById('kpis').innerHTML=
-    kpi('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg>','ЦП',cpu.toFixed(1)+'%','Load: '+(d.load_avg||'0.00'),cpu,'#1677ff')+
-    kpi('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 19v-8a6 6 0 0 1 12 0v8"/><path d="M4 19h16"/></svg>','ПАМЯТЬ',ram.toFixed(1)+'%',Math.round(d.sys_ram_used_mb||0)+' MB / '+Math.round(d.sys_ram_total_mb||0)+' MB',ram,'#1677ff')+
-    kpi('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>','СТАБИЛЬНОСТЬ',stab.toFixed(1)+'%','Ошибок: '+((u.decrypt_err||0)+(u.unpack_err||0)+(u.write_err||0)),stab,'#10b981')+
-    kpi('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>','УСТРОЙСТВА',d.users_online||0,'Воркеры: '+(d.workers_active||0),Math.min(100,(d.users_online||0)*20),'#06b6d4');
+    donut('ЦП',cpu.toFixed(1)+'%','Load: '+(d.load_avg||'0.00'),cpu,'#1677ff')+
+    donut('ПАМЯТЬ',ram.toFixed(1)+'%',Math.round(d.sys_ram_used_mb||0)+' / '+Math.round(d.sys_ram_total_mb||0)+' MB',ram,'#7c3aed')+
+    donut('СТАБИЛЬНОСТЬ',stab.toFixed(1)+'%','Ошибок: '+((u.decrypt_err||0)+(u.unpack_err||0)+(u.write_err||0)),stab,'#10b981')+
+    donut('ОНЛАЙН',onl+(totC?' / '+totC:''),'Активно сейчас',totC?Math.min(100,onl*100/totC):(onl?100:5),'#06b6d4');
 
   document.getElementById('chartFoot').innerHTML=
     '<div><div class="cf-k">ОТПРАВЛЕНО</div><div class="cf-v">'+fmtB(u.uplink_bytes||0)+'</div></div>'+
@@ -586,8 +608,8 @@ async function refresh(){
 
   const ps=u.peers||[];
   document.getElementById('peers').innerHTML=ps.length?ps.map(p=>
-    '<tr><td><b>'+p.client_id+'</b><div style="font-size:11px;color:var(--muted)">Tag: '+p.tag+'</div></td><td><code>'+p.tun_ip+'</code></td><td>'+fmtB(p.tx_bytes||0)+' / '+fmtB(p.rx_bytes||0)+'</td><td><span class="tag t-blue">'+p.relays+' ворк.</span></td><td>'+p.last_seen_ms+' ms</td><td><button class="btn-danger" onclick="kick(\''+p.tag+'\')">Сброс</button></td></tr>'
-  ).join(''):'<tr><td colspan="6" style="color:var(--muted)">Нет активных устройств в сети</td></tr>';
+    '<tr><td><b>'+p.client_id+'</b><div style="font-size:11px;color:var(--muted)">Tag: '+p.tag+'</div></td><td><code>'+p.tun_ip+'</code></td><td>'+fmtB(p.tx_bytes||0)+' / '+fmtB(p.rx_bytes||0)+'</td><td>'+p.last_seen_ms+' ms</td><td><button class="btn-danger" onclick="kick(\''+p.tag+'\')">Сброс</button></td></tr>'
+  ).join(''):'<tr><td colspan="5" style="color:var(--muted)">Нет активных устройств в сети</td></tr>';
 
   const lg=d.logs||[], lEl=document.getElementById('logs');
   lEl.textContent=lg.length?lg.join('\n'):'Логов пока нет';
@@ -633,7 +655,7 @@ function renderClients(){
         '<button class="btn-icon" title="Удалить" onclick="confirmClientAction(\'delete\',\''+c.id+'\')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#f87171" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg></button>'+
       '</td>'+
       '<td data-label="Включён"><label class="switch"><input type="checkbox" '+(c.enabled?'checked':'')+' onchange="actClient(\'toggle\',\''+c.id+'\')"><span class="slider"></span></label></td>'+
-      '<td data-label="Клиент"><b>'+c.name+'</b><div style="font-size:11px;color:var(--muted)"><code>'+(c.sub_hash?c.sub_hash.slice(0,14)+'…':c.id)+'</code></div></td>'+
+      '<td data-label="Клиент"><b>'+c.name+'</b><div style="font-size:11px;color:var(--muted)"><code>'+(c.pass?'🔑 '+c.pass:'')+'</code></div></td>'+
       '<td data-label="Порт"><code>'+port+'</code></td>'+
       '<td data-label="Протокол">'+pBadge+'</td>'+
       '<td data-label="Устройства"><span class="tag t-gray">Устр: '+maxDev+'</span> '+stTag+'</td>'+
@@ -657,7 +679,7 @@ async function saveClient(){
     action: editingClientId?'edit':'create',
     id: editingClientId||'',
     name: cName.value.trim(),
-    mode: cMode.value,
+    mode: cMode.value==='ktalk'?document.getElementById('cKtalkSub').value:cMode.value,
     workers: +cWorkers.value||4,
     limit_gb: +cLimit.value||0,
     expires_at: expAt,
@@ -748,13 +770,16 @@ function fallbackCopy(txt,msg){
 }
 async function kick(tag){await fetch('api/kick?tag='+encodeURIComponent(tag),{method:'POST'});refresh();}
 async function savePanelAuth(){
+  const ou=document.getElementById('oldPanelUser').value.trim();
+  const op=document.getElementById('oldPanelPass').value;
   const u=document.getElementById('newPanelUser').value.trim();
   const p=document.getElementById('newPanelPass').value;
   const msg=document.getElementById('authMsg');
-  const r=await fetch('api/panel_auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:p})});
+  const r=await fetch('api/panel_auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({old_username:ou,old_password:op,username:u,password:p})});
   const j=await r.json();
+  msg.style.color=j.ok?'var(--green)':'#f87171';
   msg.textContent=j.ok?'Сохранено (30 дней)':('Ошибка: '+(j.error||''));
-  if(j.ok) document.getElementById('newPanelPass').value='';
+  if(j.ok){ document.getElementById('oldPanelPass').value=''; document.getElementById('newPanelPass').value=''; }
 }
 function confirmClientAction(kind,id){
   const c=cachedClients.find(x=>x.id===id);
@@ -780,23 +805,13 @@ function confirmAction(kind){
   pendingConfirm=kind;
   pendingClientId=null;
   if(kind==='vpn'){
-    document.getElementById('confTitle').textContent=curVpnPaused?'Запустить VPN-ядро?':'Поставить VPN на паузу?';
-    document.getElementById('confText').textContent=curVpnPaused?'Клиенты снова смогут подключаться.':'Активные сессии будут сброшены, но панель продолжит работать.';
+    document.getElementById('confTitle').textContent=curVpnPaused?'Включить VPN-доступ для всех?':'Отключить VPN-доступ для всех?';
+    document.getElementById('confText').textContent=curVpnPaused?'Устройства снова смогут подключаться и передавать данные через сервер.':'Передача данных будет остановлена для всех подключённых устройств, веб-панель продолжит работать.';
     document.getElementById('confOkBtn').className=curVpnPaused?'btn-ok':'btn-danger';
   }else if(kind==='server_update'){
     document.getElementById('confTitle').textContent='Обновить ядро сервера с GitHub?';
     document.getElementById('confText').textContent='Панель скачает готовый бинарник wrtctun-server последнего релиза и перезапустит службу (соединение прервётся на 3–5 сек).';
     document.getElementById('confOkBtn').className='btn-ok';
-  }else if(kind==='server_update'){
-    showToast('Скачивание и обновление ядра...');
-    const r=await fetch('api/server_update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'update'})});
-    const j=await r.json();
-    if(j.ok){
-      showToast('Обновлено до v'+(j.version||'')+'! Перезапуск...');
-      setTimeout(()=>location.reload(), 4500);
-    }else{
-      showToast('Ошибка: '+(j.error||'не удалось'));
-    }
   }else if(kind==='tls'){
     const dom=document.getElementById('panelDomainInput').value.trim();
     if(!dom){showToast('Укажите домен');return;}
@@ -816,6 +831,16 @@ async function runConfirmed(){
   if(kind==='vpn'){
     await fetch('api/vpn_control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({paused:!curVpnPaused})});
     refresh();
+  }else if(kind==='server_update'){
+    showToast('Скачивание и обновление ядра...');
+    const r=await fetch('api/server_update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'update'})});
+    const j=await r.json();
+    if(j.ok){
+      showToast('Обновлено до v'+(j.version||'')+'! Перезапуск...');
+      setTimeout(()=>location.reload(), 4500);
+    }else{
+      showToast('Ошибка: '+(j.error||'не удалось'));
+    }
   }else if(kind==='tls'){
     const dom=document.getElementById('panelDomainInput').value.trim();
     const msg=document.getElementById('tlsMsg');

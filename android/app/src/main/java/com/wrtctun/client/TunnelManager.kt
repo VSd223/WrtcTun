@@ -74,6 +74,7 @@ data class TunnelConfig(
     val turnBalance: Boolean = true,
     val showTestFeatures: Boolean = false,
     val adBlockEnabled: Boolean = false,
+    val devicePass: String = "",
 )
 
 data class ServerDeployConfig(
@@ -92,6 +93,7 @@ data class ServerDeployConfig(
     val panelUrl: String = "",
     val panelInstalled: Boolean = false,
     val panelDomain: String = "",
+    val panelPort: String = "",
 )
 
 data class SavedServerEntry(
@@ -200,6 +202,7 @@ object TunnelManager {
             turnProto = sp.getString("turnProto", "auto") ?: "auto",
             serverUdp = sp.getString("serverUdp", "") ?: "",
             insecureTls = true,
+            devicePass = sp.getString("devicePass", "") ?: "",
             excludeRuPack = sp.getBoolean("excludeRuPack", true),
             excludedDomains = (sp.getString("excludedDomains", "") ?: "").let {
                 if (it == LEGACY_RU_EXCLUDED_DOMAINS) "" else it
@@ -229,6 +232,7 @@ object TunnelManager {
             .putString("turnProto", cfg.turnProto)
             .putString("serverUdp", cfg.serverUdp)
             .putBoolean("insecureTls", cfg.insecureTls)
+            .putString("devicePass", cfg.devicePass)
             .putBoolean("excludeRuPack", cfg.excludeRuPack)
             .putString("excludedDomains", cfg.excludedDomains)
             .putString("excludedApps", cfg.excludedApps)
@@ -264,6 +268,7 @@ object TunnelManager {
             panelUrl = sp.getString("srv_panel_url", "") ?: "",
             panelInstalled = sp.getBoolean("srv_panel_installed", false),
             panelDomain = sp.getString("srv_panel_domain", "") ?: "",
+            panelPort = sp.getString("srv_panel_port", "") ?: "",
         )
     }
 
@@ -284,6 +289,7 @@ object TunnelManager {
             .putString("srv_panel_url", cfg.panelUrl)
             .putBoolean("srv_panel_installed", cfg.panelInstalled)
             .putString("srv_panel_domain", cfg.panelDomain)
+            .putString("srv_panel_port", cfg.panelPort)
             .apply()
     }
 
@@ -334,8 +340,8 @@ object TunnelManager {
 
 
     fun hasServerPasscode(context: Context): Boolean {
-        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return !sp.getString("srv_lock_hash", "").isNullOrBlank()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("srv_lock_hash").apply()
+        return false
     }
 
     private fun hashPasscode(pass: String): String {
@@ -436,6 +442,13 @@ object TunnelManager {
         val workersActive: Int = 0,
         val uplinkBytes: Long = 0,
         val downlinkBytes: Long = 0,
+        val vpnPaused: Boolean = false,
+        val tlsEnabled: Boolean = false,
+        val panelDomain: String = "",
+        val serverVersion: String = "",
+        val autoUpdate: Boolean = false,
+        val latencyMs: Long = 0,
+        val logs: List<String> = emptyList(),
     )
 
     data class PanelDeviceItem(
@@ -449,6 +462,10 @@ object TunnelManager {
         val subHash: String,
         val status: String,
         val enabled: Boolean,
+        val pass: String = "",
+        val expiresAt: Long = 0,
+        val resetPeriod: String = "never",
+        val roomUrl: String = "",
         val logs: List<String> = emptyList(),
     )
 
@@ -487,8 +504,12 @@ object TunnelManager {
 
     suspend fun fetchPanelStats(panelUrl: String, panelPass: String): PanelServerStats = withContext(Dispatchers.IO) {
         runCatching {
+            val t0 = System.currentTimeMillis()
             val j = panelRequest(panelUrl, panelPass, "api/stats")
+            val lat = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
             val du = j.optJSONObject("direct_udp") ?: JSONObject()
+            val lArr = j.optJSONArray("logs")
+            val lList = if (lArr != null) (0 until lArr.length()).map { lArr.optString(it) } else emptyList()
             PanelServerStats(
                 ok = true,
                 mode = j.optString("mode", "all"),
@@ -504,6 +525,13 @@ object TunnelManager {
                 workersActive = j.optInt("workers_active", 0),
                 uplinkBytes = du.optLong("uplink_bytes", 0L),
                 downlinkBytes = du.optLong("downlink_bytes", 0L),
+                vpnPaused = j.optBoolean("vpn_paused", false),
+                tlsEnabled = j.optBoolean("tls_enabled", false),
+                panelDomain = j.optString("panel_domain", ""),
+                serverVersion = j.optString("server_version", ""),
+                autoUpdate = j.optBoolean("auto_update", false),
+                latencyMs = lat,
+                logs = lList,
             )
         }.getOrElse { PanelServerStats(ok = false, error = it.message ?: "Ошибка подключения") }
     }
@@ -527,6 +555,10 @@ object TunnelManager {
                     subHash = o.optString("sub_hash", ""),
                     status = o.optString("status", "active"),
                     enabled = o.optBoolean("enabled", true),
+                    pass = o.optString("pass", ""),
+                    expiresAt = o.optLong("expires_at", 0L),
+                    resetPeriod = o.optString("reset_period", "never"),
+                    roomUrl = o.optString("room_url", ""),
                     logs = lList,
                 )
             }
@@ -543,6 +575,7 @@ object TunnelManager {
         expiryDays: Int,
         maxDevices: Int,
         resetPeriod: String,
+        roomUrl: String = "",
     ): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = JSONObject().apply {
@@ -554,6 +587,7 @@ object TunnelManager {
                 put("expiry_days", expiryDays)
                 put("max_devices", maxDevices)
                 put("reset_period", resetPeriod)
+                if (roomUrl.isNotBlank()) put("room_url", roomUrl)
             }
             val cr = panelRequest(panelUrl, panelPass, "api/clients", "POST", payload.toString())
             if (!cr.optBoolean("ok", false)) throw IllegalStateException(cr.optString("error", "Ошибка создания"))
@@ -564,6 +598,61 @@ object TunnelManager {
             }
             val cfgResp = panelRequest(panelUrl, panelPass, "api/clients", "POST", cfgReq.toString())
             Pair(cfgResp.optString("sub_url", ""), cfgResp.optString("config", ""))
+        }
+    }
+
+
+    suspend fun editPanelClient(
+        panelUrl: String,
+        panelPass: String,
+        id: String,
+        name: String,
+        mode: String,
+        workers: Int,
+        limitGb: Double,
+        expiresAt: Long,
+        maxDevices: Int,
+        resetPeriod: String,
+        roomUrl: String = "",
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("action", "edit")
+                put("id", id)
+                put("name", name)
+                put("mode", mode)
+                put("workers", workers)
+                put("limit_gb", limitGb)
+                put("expires_at", expiresAt)
+                put("max_devices", maxDevices)
+                put("reset_period", resetPeriod)
+                put("room_url", roomUrl)
+            }
+            val r = panelRequest(panelUrl, panelPass, "api/clients", "POST", payload.toString())
+            if (!r.optBoolean("ok", false)) throw IllegalStateException(r.optString("error", "Ошибка сохранения"))
+            Unit
+        }
+    }
+
+    suspend fun genPanelCalls(panelUrl: String, panelPass: String, provider: String, count: Int): Result<List<String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("provider", provider)
+                put("count", count)
+            }
+            val r = panelRequest(panelUrl, panelPass, "api/gen_calls", "POST", payload.toString())
+            if (!r.optBoolean("ok", false)) throw IllegalStateException(r.optString("error", "Ошибка генерации"))
+            val arr = r.optJSONArray("rooms") ?: org.json.JSONArray()
+            (0 until arr.length()).map { arr.optString(it) }
+        }
+    }
+
+    suspend fun togglePanelVpn(panelUrl: String, panelPass: String, paused: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply { put("paused", paused) }
+            val r = panelRequest(panelUrl, panelPass, "api/vpn_control", "POST", payload.toString())
+            if (!r.optBoolean("ok", false)) throw IllegalStateException(r.optString("error", "Ошибка"))
+            r.optBoolean("vpn_paused", paused)
         }
     }
 
@@ -712,6 +801,7 @@ object TunnelManager {
             put("insecure", cfg.insecureTls)
             put("ex_ru", cfg.excludeRuPack)
             put("ex_dom", cfg.excludedDomains)
+            if (cfg.devicePass.isNotBlank()) put("device_pass", cfg.devicePass)
             if (cfg.excludedApps.isNotBlank()) put("ex_app", cfg.excludedApps)
             if (cfg.appsWhitelistMode) put("app_wl", true)
             if (cfg.customDns.isNotBlank()) put("dns", cfg.customDns)
@@ -833,6 +923,7 @@ object TunnelManager {
             insecureTls = true,
             excludeRuPack = obj.optBoolean("ex_ru", true),
             excludedDomains = obj.optString("ex_dom", DEFAULT_RU_EXCLUDED_DOMAINS),
+            devicePass = obj.optString("device_pass", ""),
             excludedApps = obj.optString("ex_app", ""),
             appsWhitelistMode = obj.optBoolean("app_wl", false),
             customDns = obj.optString("dns", "77.88.8.8,77.88.8.1"),
@@ -1007,6 +1098,7 @@ object TunnelManager {
                 "-turn-balance=${cfg.turnBalance}",
                 "-turn=${cfg.useTurn}",
                 "-insecure-tls=${cfg.insecureTls}",
+                "-device-pass", cfg.devicePass,
             )
             if (cfg.roomUrl.isNotBlank()) {
                 cmd.add("-room"); cmd.add(cfg.roomUrl.trim())
@@ -1181,6 +1273,19 @@ object TunnelManager {
                     cmd.add("-panel-domain")
                     cmd.add(srvCfg.panelDomain.trim())
                 }
+                if (srvCfg.deployPanel && srvCfg.panelUser.isNotBlank()) {
+                    cmd.add("-panel-user")
+                    cmd.add(srvCfg.panelUser.trim())
+                }
+                if (srvCfg.deployPanel && srvCfg.panelPass.isNotBlank()) {
+                    cmd.add("-panel-pass")
+                    cmd.add(srvCfg.panelPass.trim())
+                }
+                val pPortNum = srvCfg.panelPort.trim().toIntOrNull() ?: 0
+                if (srvCfg.deployPanel && pPortNum in 1..65535) {
+                    cmd.add("-panel-port")
+                    cmd.add(pPortNum.toString())
+                }
                 if (srvCfg.sshKey.isNotBlank()) {
                     val keyFile = File(context.filesDir, "ssh_deploy_key.pem")
                     keyFile.writeText(srvCfg.sshKey)
@@ -1264,6 +1369,21 @@ object TunnelManager {
         p.waitFor()
     }
 
+    private fun upsertSavedServerFromConfig(context: Context, cfg: ServerDeployConfig) {
+        val host = cfg.sshHost.trim()
+        if (host.isBlank()) return
+        val id = "${host}_${cfg.sshPort.trim().ifBlank { "22" }}"
+        val list = loadSavedServers(context)
+        val existing = list.firstOrNull { it.id == id || it.config.sshHost.trim() == host }
+        val entry = SavedServerEntry(
+            id = existing?.id ?: id,
+            name = existing?.name ?: host,
+            config = cfg,
+        )
+        val updated = listOf(entry) + list.filterNot { it.id == entry.id }
+        saveSavedServers(context, updated)
+    }
+
     private fun parseAndSavePanelInfo(
         context: Context,
         msg: String,
@@ -1273,8 +1393,15 @@ object TunnelManager {
         val urlMatch = urlRegex.find(msg)
         if (urlMatch != null) {
             val url = urlMatch.groupValues[1].trim()
+            val parsedPort = runCatching { android.net.Uri.parse(url).port }.getOrNull()?.takeIf { it > 0 }?.toString()
             val cur = loadServerConfig(context)
-            saveServerConfig(context, cur.copy(panelUrl = url, panelInstalled = true))
+            val upd = cur.copy(
+                panelUrl = url,
+                panelPort = parsedPort ?: cur.panelPort,
+                panelInstalled = true,
+            )
+            saveServerConfig(context, upd)
+            upsertSavedServerFromConfig(context, upd)
             _state.update { it.copy(serverConfigVersion = it.serverConfigVersion + 1L) }
             return
         }
@@ -1283,13 +1410,13 @@ object TunnelManager {
             val user = credMatch.groupValues[1].trim()
             val pass = credMatch.groupValues[2].trim()
             val cur = loadServerConfig(context)
+            val pPort = cur.panelPort.ifBlank { "8088" }
             val url = cur.panelUrl.ifBlank {
-                if (cur.sshHost.isNotBlank()) "http://${cur.sshHost.trim()}:8088" else ""
+                if (cur.sshHost.isNotBlank()) "http://${cur.sshHost.trim()}:$pPort" else ""
             }
-            saveServerConfig(
-                context,
-                cur.copy(panelUser = user, panelPass = pass, panelUrl = url, panelInstalled = true),
-            )
+            val upd = cur.copy(panelUser = user, panelPass = pass, panelUrl = url, panelInstalled = true)
+            saveServerConfig(context, upd)
+            upsertSavedServerFromConfig(context, upd)
             _state.update { it.copy(serverConfigVersion = it.serverConfigVersion + 1L) }
             return
         }
@@ -1463,6 +1590,7 @@ object TunnelManager {
                     "-profile", cfg.profile,
                 )
                 if (cfg.insecureTls) cmd.add("-insecure-tls")
+                if (cfg.devicePass.isNotBlank()) { cmd.add("-device-pass"); cmd.add(cfg.devicePass) }
                 runCatching {
                     val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
                     autoGenProcs.add(p)

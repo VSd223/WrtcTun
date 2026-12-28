@@ -203,6 +203,7 @@ type DirectUDPServer struct {
 	noPeerErr       atomic.Uint64
 	writeErr        atomic.Uint64
 	paused          atomic.Bool
+	authValidator   func(clientID, devicePass string) (bool, string)
 }
 
 func (s *DirectUDPServer) SetPaused(p bool) {
@@ -219,6 +220,12 @@ func (s *DirectUDPServer) SetPaused(p bool) {
 
 func (s *DirectUDPServer) IsPaused() bool {
 	return s.paused.Load()
+}
+
+func (s *DirectUDPServer) SetAuthValidator(fn func(clientID, devicePass string) (bool, string)) {
+	s.mu.Lock()
+	s.authValidator = fn
+	s.mu.Unlock()
 }
 
 func NewDirectUDPServer(listenAddr, password string, mtu int, onPacket func([]byte)) (*DirectUDPServer, error) {
@@ -308,6 +315,9 @@ func (s *DirectUDPServer) Snapshot() DirectServerSnapshot {
 		}
 		ageMs := now.Sub(p.lastSeen).Milliseconds()
 		p.mu.Unlock()
+		if ageMs > 25000 {
+			continue
+		}
 		snap.Peers = append(snap.Peers, DirectPeerSnapshot{
 			ClientID:   p.clientID,
 			TunIP:      fmt.Sprintf("%d.%d.%d.%d", p.tunIP[0], p.tunIP[1], p.tunIP[2], p.tunIP[3]),
@@ -369,10 +379,20 @@ func (s *DirectUDPServer) Run(ctx context.Context) {
 				unpE := s.unpackErr.Load()
 				npE := s.noPeerErr.Load()
 				wrE := s.writeErr.Load()
+				now := time.Now()
+				s.mu.Lock()
+				for tag, p := range s.byTag {
+					p.mu.Lock()
+					idle := now.Sub(p.lastSeen) > 25*time.Second
+					p.mu.Unlock()
+					if idle {
+						delete(s.byTag, tag)
+						delete(s.byClientID, p.clientID)
+					}
+				}
+				peers := len(s.byTag)
+				s.mu.Unlock()
 				if upP > 0 || dnP > 0 || decE > 0 || unpE > 0 || npE > 0 || wrE > 0 {
-					s.mu.RLock()
-					peers := len(s.byTag)
-					s.mu.RUnlock()
 					log.Printf("[DIRECT-UDP] stats peers=%d up=%d(%dB) down=%d(%dB) decErr=%d unpackErr=%d noPeer=%d writeErr=%d",
 						peers, upP, upB, dnP, dnB, decE, unpE, npE, wrE)
 				}
@@ -400,6 +420,20 @@ func (s *DirectUDPServer) Run(ctx context.Context) {
 			var req proto.AuthRequest
 			if json.Unmarshal(plain, &req) != nil || req.ClientID == "" {
 				continue
+			}
+			s.mu.RLock()
+			av := s.authValidator
+			s.mu.RUnlock()
+			if av != nil {
+				if ok, reason := av(req.ClientID, req.DevicePass); !ok {
+					rej := proto.AuthResponse{OK: false, Error: reason}
+					b, _ := json.Marshal(rej)
+					if wire, err := sealRTPDirect(s.cipher, proto.TagUntagged, b, 1, 0x52454A); err == nil {
+						_, _ = s.conn.WriteToUDP(wire, addr)
+					}
+					log.Printf("[DIRECT-UDP] Auth REJECTED client=%s from=%s reason=%s", req.ClientID, addr, reason)
+					continue
+				}
 			}
 			peer := s.allocatePeer(req.ClientID, addr)
 			resp := proto.AuthResponse{
@@ -1253,7 +1287,7 @@ func RunTurnDirectClient(
 
 	tryAuth := func(c *turn.Client, r net.PacketConn) (proto.AuthResponse, error) {
 		var resp proto.AuthResponse
-		reqBytes, _ := json.Marshal(proto.AuthRequest{ClientID: clientID})
+		reqBytes, _ := json.Marshal(proto.AuthRequest{ClientID: clientID, DevicePass: cfg.DevicePass})
 		authWire, err := sealRTPDirect(cipher, proto.TagUntagged, reqBytes, 1, ssrcBase)
 		if err != nil {
 			return resp, err
