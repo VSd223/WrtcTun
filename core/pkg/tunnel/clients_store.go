@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -25,8 +26,9 @@ type ManagedClient struct {
 	ExpiryDays int     `json:"expiry_days"`
 	MaxDevices  int     `json:"max_devices"`
 	SubHash     string  `json:"sub_hash"`
-	ResetPeriod string  `json:"reset_period"`
-	NextResetAt int64   `json:"next_reset_at"`
+	ResetPeriod string   `json:"reset_period"`
+	NextResetAt int64    `json:"next_reset_at"`
+	Logs        []string `json:"logs,omitempty"`
 	ExpiresAt  int64   `json:"expires_at"`
 	Enabled    bool    `json:"enabled"`
 	CreatedAt  int64   `json:"created_at"`
@@ -130,6 +132,17 @@ func nextResetTimestamp(period string, now int64) int64 {
 	}
 }
 
+func (s *ClientStore) addLogLocked(c *ManagedClient, msg string) {
+	if c == nil || msg == "" {
+		return
+	}
+	entry := fmt.Sprintf("[%s] %s", time.Now().Format("02.01 15:04:05"), msg)
+	c.Logs = append(c.Logs, entry)
+	if len(c.Logs) > 40 {
+		c.Logs = c.Logs[len(c.Logs)-40:]
+	}
+}
+
 func (s *ClientStore) Create(name, roomURL, mode string, workers int, limitGB float64, expiryDays int, expiresAt int64, maxDevices int, resetPeriod string) ManagedClient {
 	now := time.Now().Unix()
 	if workers < 1 {
@@ -171,6 +184,7 @@ func (s *ClientStore) Create(name, roomURL, mode string, workers int, limitGB fl
 	c.Status = c.computeStatus(now)
 
 	s.mu.Lock()
+	s.addLogLocked(c, fmt.Sprintf("Создан (%s, %d ворк., лимит %.1f GB, макс. устр: %d)", mode, workers, limitGB, maxDevices))
 	s.clients[c.ID] = c
 	s.saveLocked()
 	s.mu.Unlock()
@@ -197,6 +211,11 @@ func (s *ClientStore) Toggle(id string) (bool, bool) {
 	}
 	c.Enabled = !c.Enabled
 	c.Status = c.computeStatus(time.Now().Unix())
+	if c.Enabled {
+		s.addLogLocked(c, "Включён администратором")
+	} else {
+		s.addLogLocked(c, "Отключён администратором")
+	}
 	s.saveLocked()
 	return true, c.Enabled
 }
@@ -210,6 +229,7 @@ func (s *ClientStore) ResetTraffic(id string) bool {
 	}
 	c.UsedBytes = 0
 	c.Status = c.computeStatus(time.Now().Unix())
+	s.addLogLocked(c, "Трафик сброшен вручную")
 	s.saveLocked()
 	return true
 }
@@ -268,6 +288,7 @@ func (s *ClientStore) SyncFromPeers(peers []DirectPeerSnapshot) (kickTags []stri
 			c.UsedBytes = 0
 			c.NextResetAt = nextResetTimestamp(c.ResetPeriod, now)
 			c.Status = c.computeStatus(now)
+			s.addLogLocked(c, "Трафик сброшен по расписанию ("+c.ResetPeriod+")")
 			dirty = true
 		}
 	}
@@ -287,10 +308,16 @@ func (s *ClientStore) SyncFromPeers(peers []DirectPeerSnapshot) (kickTags []stri
 					c.TunIP = p.TunIP
 					dirty = true
 				}
+				if c.LastSeen == 0 || now-c.LastSeen > 60 {
+					s.addLogLocked(c, fmt.Sprintf("Подключился: IP=%s (%d ворк.)", p.TunIP, p.Relays))
+					dirty = true
+				}
 				c.LastSeen = now
 				st := c.computeStatus(now)
 				c.Status = st
 				if st != "active" {
+					s.addLogLocked(c, "ОШИБКА/БЛОК: статус="+st+" — сессия сброшена")
+					dirty = true
 					kickTags = append(kickTags, p.Tag)
 				}
 			}

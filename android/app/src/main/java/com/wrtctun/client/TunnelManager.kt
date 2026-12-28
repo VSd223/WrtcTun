@@ -4,7 +4,24 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.util.Base64
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.util.Log
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.security.KeyStore
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -267,9 +284,55 @@ object TunnelManager {
             .apply()
     }
 
+    private fun getOrCreateServerKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = ks.getKey("WrtcTunServerKey", null) as? SecretKey
+        if (existing != null) return existing
+        val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        kg.init(
+            KeyGenParameterSpec.Builder(
+                "WrtcTunServerKey",
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build(),
+        )
+        return kg.generateKey()
+    }
+
+    private fun encryptServerStore(plain: String): String {
+        return runCatching {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateServerKey())
+            val iv = cipher.iv
+            val ct = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+            val combined = ByteArray(1 + iv.size + ct.size)
+            combined[0] = iv.size.toByte()
+            System.arraycopy(iv, 0, combined, 1, iv.size)
+            System.arraycopy(ct, 0, combined, 1 + iv.size, ct.size)
+            "enc1:" + Base64.encodeToString(combined, Base64.NO_WRAP)
+        }.getOrElse { plain }
+    }
+
+    private fun decryptServerStore(raw: String): String {
+        if (!raw.startsWith("enc1:")) return raw
+        return runCatching {
+            val combined = Base64.decode(raw.removePrefix("enc1:"), Base64.NO_WRAP)
+            val ivLen = combined[0].toInt() and 0xFF
+            val iv = combined.copyOfRange(1, 1 + ivLen)
+            val ct = combined.copyOfRange(1 + ivLen, combined.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateServerKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ct), Charsets.UTF_8)
+        }.getOrDefault("")
+    }
+
     fun loadSavedServers(context: Context): List<SavedServerEntry> {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val rawStored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString("saved_servers_json", "") ?: ""
+        val raw = decryptServerStore(rawStored)
         if (raw.isBlank()) return emptyList()
         return runCatching {
             val arr = org.json.JSONArray(raw)
@@ -322,8 +385,167 @@ object TunnelManager {
             })
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("saved_servers_json", arr.toString())
+            .putString("saved_servers_json", encryptServerStore(arr.toString()))
             .apply()
+    }
+
+    data class PanelServerStats(
+        val ok: Boolean = false,
+        val error: String = "",
+        val mode: String = "",
+        val dionPort: String = "51821",
+        val jitsiPort: String = "51823",
+        val uptimeSec: Long = 0,
+        val cpuPct: Double = 0.0,
+        val ramUsedMb: Double = 0.0,
+        val ramTotalMb: Double = 0.0,
+        val ramPct: Double = 0.0,
+        val stabilityPct: Double = 100.0,
+        val usersOnline: Int = 0,
+        val workersActive: Int = 0,
+        val uplinkBytes: Long = 0,
+        val downlinkBytes: Long = 0,
+    )
+
+    data class PanelDeviceItem(
+        val id: String,
+        val name: String,
+        val mode: String,
+        val workers: Int,
+        val usedBytes: Long,
+        val limitGb: Double,
+        val maxDevices: Int,
+        val subHash: String,
+        val status: String,
+        val enabled: Boolean,
+        val logs: List<String> = emptyList(),
+    )
+
+    private fun panelRequest(panelUrl: String, panelPass: String, path: String, method: String = "GET", body: String? = null): JSONObject {
+        val base = panelUrl.trim().trimEnd('/')
+        val sep = if (path.contains("?")) "&" else "?"
+        val tok = URLEncoder.encode(panelPass, "UTF-8")
+        val fullUrl = "$base/$path${sep}token=$tok"
+        val conn = URL(fullUrl).openConnection() as HttpURLConnection
+        if (conn is HttpsURLConnection) {
+            val tm = arrayOf<TrustManager>(object : X509TrustManager {
+                override fun checkClientTrusted(c: Array<X509Certificate>, a: String) {}
+                override fun checkServerTrusted(c: Array<X509Certificate>, a: String) {}
+                override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
+            })
+            val sc = SSLContext.getInstance("TLS")
+            sc.init(null, tm, SecureRandom())
+            conn.sslSocketFactory = sc.socketFactory
+            conn.setHostnameVerifier { _, _ -> true }
+        }
+        conn.connectTimeout = 7000
+        conn.readTimeout = 9000
+        conn.requestMethod = method
+        if (body != null) {
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
+        val txt = stream.bufferedReader().use { it.readText() }
+        if (code == 401) throw IllegalStateException("Неверный пароль панели (401)")
+        if (code !in 200..299) throw IllegalStateException("HTTP $code")
+        return JSONObject(txt)
+    }
+
+    suspend fun fetchPanelStats(panelUrl: String, panelPass: String): PanelServerStats = withContext(Dispatchers.IO) {
+        runCatching {
+            val j = panelRequest(panelUrl, panelPass, "api/stats")
+            val du = j.optJSONObject("direct_udp") ?: JSONObject()
+            PanelServerStats(
+                ok = true,
+                mode = j.optString("mode", "all"),
+                dionPort = j.optString("dion_port", "51821"),
+                jitsiPort = j.optString("jitsi_port", "51823"),
+                uptimeSec = j.optLong("uptime_sec", 0L),
+                cpuPct = j.optDouble("cpu_pct", 0.0),
+                ramUsedMb = j.optDouble("sys_ram_used_mb", 0.0),
+                ramTotalMb = j.optDouble("sys_ram_total_mb", 0.0),
+                ramPct = j.optDouble("sys_ram_pct", 0.0),
+                stabilityPct = j.optDouble("stability_pct", 100.0),
+                usersOnline = j.optInt("users_online", 0),
+                workersActive = j.optInt("workers_active", 0),
+                uplinkBytes = du.optLong("uplink_bytes", 0L),
+                downlinkBytes = du.optLong("downlink_bytes", 0L),
+            )
+        }.getOrElse { PanelServerStats(ok = false, error = it.message ?: "Ошибка подключения") }
+    }
+
+    suspend fun fetchPanelClients(panelUrl: String, panelPass: String): Result<List<PanelDeviceItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val j = panelRequest(panelUrl, panelPass, "api/clients")
+            val arr = j.optJSONArray("clients") ?: org.json.JSONArray()
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val lArr = o.optJSONArray("logs")
+                val lList = if (lArr != null) (0 until lArr.length()).map { lArr.optString(it) } else emptyList()
+                PanelDeviceItem(
+                    id = o.optString("id"),
+                    name = o.optString("name"),
+                    mode = o.optString("mode"),
+                    workers = o.optInt("workers", 4),
+                    usedBytes = o.optLong("used_bytes", 0L),
+                    limitGb = o.optDouble("limit_gb", 0.0),
+                    maxDevices = o.optInt("max_devices", 0),
+                    subHash = o.optString("sub_hash", ""),
+                    status = o.optString("status", "active"),
+                    enabled = o.optBoolean("enabled", true),
+                    logs = lList,
+                )
+            }
+        }
+    }
+
+    suspend fun createPanelClient(
+        panelUrl: String,
+        panelPass: String,
+        name: String,
+        mode: String,
+        workers: Int,
+        limitGb: Double,
+        expiryDays: Int,
+        maxDevices: Int,
+        resetPeriod: String,
+    ): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("action", "create")
+                put("name", name)
+                put("mode", mode)
+                put("workers", workers)
+                put("limit_gb", limitGb)
+                put("expiry_days", expiryDays)
+                put("max_devices", maxDevices)
+                put("reset_period", resetPeriod)
+            }
+            val cr = panelRequest(panelUrl, panelPass, "api/clients", "POST", payload.toString())
+            if (!cr.optBoolean("ok", false)) throw IllegalStateException(cr.optString("error", "Ошибка создания"))
+            val id = cr.optJSONObject("client")?.optString("id") ?: ""
+            val cfgReq = JSONObject().apply {
+                put("action", "config")
+                put("id", id)
+            }
+            val cfgResp = panelRequest(panelUrl, panelPass, "api/clients", "POST", cfgReq.toString())
+            Pair(cfgResp.optString("sub_url", ""), cfgResp.optString("config", ""))
+        }
+    }
+
+    suspend fun panelClientAction(panelUrl: String, panelPass: String, action: String, id: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("action", action)
+                put("id", id)
+            }
+            val r = panelRequest(panelUrl, panelPass, "api/clients", "POST", payload.toString())
+            if (!r.optBoolean("ok", false)) throw IllegalStateException(r.optString("error", "Ошибка"))
+            Unit
+        }
     }
 
     private val protectedKey = byteArrayOf(

@@ -208,6 +208,25 @@ fun ServerTab(
         }
     }
     var deletingServer by remember { mutableStateOf<SavedServerEntry?>(null) }
+    var showAddPanelServer by remember { mutableStateOf(false) }
+    var addSrvName by remember { mutableStateOf("") }
+    var addSrvUrl by remember { mutableStateOf("") }
+    var addSrvPass by remember { mutableStateOf("") }
+    var managingServer by remember { mutableStateOf<SavedServerEntry?>(null) }
+    var mgrStats by remember { mutableStateOf<TunnelManager.PanelServerStats?>(null) }
+    var mgrClients by remember { mutableStateOf<List<TunnelManager.PanelDeviceItem>>(emptyList()) }
+    var mgrLoading by remember { mutableStateOf(false) }
+    var mgrErr by remember { mutableStateOf("") }
+    var mgrShowCreate by remember { mutableStateOf(false) }
+    var mgrDevName by remember { mutableStateOf("") }
+    var mgrDevMode by remember { mutableStateOf("turn_direct") }
+    var mgrDevWorkers by remember { mutableStateOf("4") }
+    var mgrDevLimitGb by remember { mutableStateOf("50") }
+    var mgrDevDays by remember { mutableStateOf("30") }
+    var mgrDevMaxDev by remember { mutableStateOf("2") }
+    var mgrDevReset by remember { mutableStateOf("never") }
+    var mgrLogsDevice by remember { mutableStateOf<TunnelManager.PanelDeviceItem?>(null) }
+    val mgrScope = rememberCoroutineScope()
     var ktalkSubMode by remember { mutableStateOf("all") } // all | selected
     var generatingTurnShare by remember { mutableStateOf(false) }
 
@@ -230,11 +249,39 @@ fun ServerTab(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                "Сохранённые серверы (${savedServers.size})",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Серверы и управление (${savedServers.size})",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        "Шифрование Keystore AES-256 • Нагрузка и клиенты без браузера",
+                        fontSize = 10.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        addSrvName = ""
+                        addSrvUrl = ""
+                        addSrvPass = ""
+                        showAddPanelServer = true
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(34.dp),
+                ) {
+                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Добавить", fontSize = 11.5.sp)
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -321,6 +368,41 @@ fun ServerTab(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                }
+                                val pUrl = entry.config.panelUrl.ifBlank {
+                                    if (entry.config.sshHost.isNotBlank()) "http://${entry.config.sshHost.trim()}:8088" else ""
+                                }
+                                if (pUrl.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            managingServer = entry
+                                            mgrStats = null
+                                            mgrClients = emptyList()
+                                            mgrErr = ""
+                                            mgrShowCreate = false
+                                            mgrLoading = true
+                                            val pass = entry.config.panelPass.ifBlank { entry.config.tunnelPassword }
+                                            mgrScope.launch {
+                                                val st = TunnelManager.fetchPanelStats(pUrl, pass)
+                                                mgrStats = st
+                                                if (!st.ok) {
+                                                    mgrErr = st.error
+                                                } else {
+                                                    TunnelManager.fetchPanelClients(pUrl, pass).onSuccess {
+                                                        mgrClients = it
+                                                    }.onFailure {
+                                                        mgrErr = it.message ?: "Ошибка загрузки устройств"
+                                                    }
+                                                }
+                                                mgrLoading = false
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                        modifier = Modifier.height(30.dp).padding(end = 6.dp),
+                                    ) {
+                                        Text("Управлять", fontSize = 11.sp)
+                                    }
                                 }
                                 IconButton(
                                     onClick = { deletingServer = entry },
@@ -993,6 +1075,326 @@ fun ServerTab(
                 }
             }
         }
+    }
+
+    if (showAddPanelServer) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showAddPanelServer = false },
+            title = { Text("Добавить установленный сервер", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = addSrvName,
+                        onValueChange = { addSrvName = it },
+                        label = { Text("Название (например: МСК VPS)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = addSrvUrl,
+                        onValueChange = { addSrvUrl = it },
+                        label = { Text("URL панели (http(s)://ip:порт/путь)") },
+                        placeholder = { Text("https://vpn.site.ru:8443/wt_xxxx") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = addSrvPass,
+                        onValueChange = { addSrvPass = it },
+                        label = { Text("Пароль панели") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val u = addSrvUrl.trim().trimEnd('/')
+                        if (u.isBlank() || !u.startsWith("http")) {
+                            showAppNotice("Укажите полный http:// или https:// URL панели")
+                            return@Button
+                        }
+                        val hostOnly = runCatching { java.net.URI(u).host ?: "" }.getOrDefault("")
+                        val nm = addSrvName.trim().ifBlank { hostOnly.ifBlank { "WrtcTun VPS" } }
+                        val id = "panel_${System.currentTimeMillis()}"
+                        val entry = SavedServerEntry(
+                            id = id,
+                            name = nm,
+                            config = ServerDeployConfig(
+                                sshHost = hostOnly,
+                                deployPanel = true,
+                                panelUrl = u,
+                                panelPass = addSrvPass.trim(),
+                                panelInstalled = true,
+                            ),
+                        )
+                        val updated = savedServers + entry
+                        savedServers = updated
+                        TunnelManager.saveSavedServers(context, updated)
+                        showAddPanelServer = false
+                        showAppNotice("Сервер добавлен (зашифровано Keystore)")
+                    },
+                ) { Text("Сохранить") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showAddPanelServer = false }) { Text("Отмена") }
+            },
+        )
+    }
+
+    managingServer?.let { srv ->
+        val pUrl = srv.config.panelUrl.ifBlank { "http://${srv.config.sshHost.trim()}:8088" }
+        val pPass = srv.config.panelPass.ifBlank { srv.config.tunnelPassword }
+        val reloadMgr = {
+            mgrLoading = true
+            mgrErr = ""
+            mgrScope.launch {
+                val st = TunnelManager.fetchPanelStats(pUrl, pPass)
+                mgrStats = st
+                if (!st.ok) {
+                    mgrErr = st.error
+                } else {
+                    TunnelManager.fetchPanelClients(pUrl, pPass).onSuccess {
+                        mgrClients = it
+                    }.onFailure {
+                        mgrErr = it.message ?: "Ошибка"
+                    }
+                }
+                mgrLoading = false
+            }
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { managingServer = null },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(srv.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(
+                        if (mgrLoading) "…" else "Обновить",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { if (!mgrLoading) reloadMgr() },
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (mgrErr.isNotBlank()) {
+                        Text(mgrErr, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    }
+                    mgrStats?.takeIf { it.ok }?.let { st ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "CPU: ${String.format("%.1f", st.cpuPct)}% • RAM: ${st.ramUsedMb.toInt()}/${st.ramTotalMb.toInt()} MB",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                )
+                                Text(
+                                    "Онлайн: ${st.usersOnline} устр. • Воркеры: ${st.workersActive} • Стаб.: ${String.format("%.1f", st.stabilityPct)}%",
+                                    fontSize = 11.5.sp,
+                                    color = Emerald,
+                                )
+                                Text(
+                                    "DION :${st.dionPort} • Jitsi :${st.jitsiPort} • TX/RX: ${formatBytes(st.uplinkBytes)} / ${formatBytes(st.downlinkBytes)}",
+                                    fontSize = 11.sp,
+                                    color = TextMuted,
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Устройства (${mgrClients.size})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        OutlinedButton(
+                            onClick = { mgrShowCreate = !mgrShowCreate },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier.height(30.dp),
+                        ) {
+                            Text(if (mgrShowCreate) "Скрыть" else "+ Устройство", fontSize = 11.sp)
+                        }
+                    }
+
+                    if (mgrShowCreate) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedTextField(value = mgrDevName, onValueChange = { mgrDevName = it }, label = { Text("Имя") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("turn_direct" to "DION", "turn_postgres" to "Jitsi", "media_video" to "SFU").forEach { (mVal, mLbl) ->
+                                        FilterChip(
+                                            selected = mgrDevMode == mVal,
+                                            onClick = { mgrDevMode = mVal },
+                                            label = { Text(mLbl, fontSize = 11.sp) },
+                                        )
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedTextField(value = mgrDevWorkers, onValueChange = { mgrDevWorkers = it }, label = { Text("Ворк.") }, singleLine = true, modifier = Modifier.weight(1f))
+                                    OutlinedTextField(value = mgrDevLimitGb, onValueChange = { mgrDevLimitGb = it }, label = { Text("ГБ") }, singleLine = true, modifier = Modifier.weight(1f))
+                                    OutlinedTextField(value = mgrDevDays, onValueChange = { mgrDevDays = it }, label = { Text("Дней") }, singleLine = true, modifier = Modifier.weight(1f))
+                                    OutlinedTextField(value = mgrDevMaxDev, onValueChange = { mgrDevMaxDev = it }, label = { Text("Устр.") }, singleLine = true, modifier = Modifier.weight(1f))
+                                }
+                                Button(
+                                    onClick = {
+                                        mgrScope.launch {
+                                            val res = TunnelManager.createPanelClient(
+                                                pUrl,
+                                                pPass,
+                                                mgrDevName.trim().ifBlank { "Phone" },
+                                                mgrDevMode,
+                                                mgrDevWorkers.toIntOrNull() ?: 4,
+                                                mgrDevLimitGb.toDoubleOrNull() ?: 0.0,
+                                                mgrDevDays.toIntOrNull() ?: 30,
+                                                mgrDevMaxDev.toIntOrNull() ?: 0,
+                                                mgrDevReset,
+                                            )
+                                            res.onSuccess { (subUrl, cfgJson) ->
+                                                copyText(context, subUrl.ifBlank { cfgJson })
+                                                showAppNotice("Создано! Подписка скопирована в буфер")
+                                                mgrShowCreate = false
+                                                mgrDevName = ""
+                                                reloadMgr()
+                                            }.onFailure {
+                                                showAppNotice("Ошибка: ${it.message}")
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text("Создать и скопировать подписку", fontSize = 12.sp) }
+                            }
+                        }
+                    }
+
+                    mgrClients.forEach { dev ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, BorderDark),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(dev.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White, modifier = Modifier.weight(1f))
+                                    Text(
+                                        if (dev.enabled) dev.status else "выкл",
+                                        fontSize = 11.sp,
+                                        color = if (dev.enabled && dev.status == "active") Emerald else Rose,
+                                    )
+                                }
+                                val limTxt = if (dev.limitGb > 0) "${dev.limitGb} GB" else "∞"
+                                val devTxt = if (dev.maxDevices > 0) "${dev.maxDevices} устр." else "∞"
+                                Text(
+                                    "${dev.mode} • ${dev.workers}w • ${formatBytes(dev.usedBytes)}/$limTxt • Макс: $devTxt",
+                                    fontSize = 11.sp,
+                                    color = TextMuted,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        "Подписка",
+                                        fontSize = 11.sp,
+                                        color = Cyan,
+                                        modifier = Modifier.clickable {
+                                            val sub = "${pUrl.trimEnd('/')}/sub/${dev.subHash}"
+                                            copyText(context, sub)
+                                            showAppNotice("Подписка скопирована")
+                                        },
+                                    )
+                                    Text(
+                                        "Логи (${dev.logs.size})",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.clickable { mgrLogsDevice = dev },
+                                    )
+                                    Text(
+                                        if (dev.enabled) "Выкл" else "Вкл",
+                                        fontSize = 11.sp,
+                                        color = Amber,
+                                        modifier = Modifier.clickable {
+                                            mgrScope.launch {
+                                                TunnelManager.panelClientAction(pUrl, pPass, "toggle", dev.id)
+                                                reloadMgr()
+                                            }
+                                        },
+                                    )
+                                    Text(
+                                        "Сброс ГБ",
+                                        fontSize = 11.sp,
+                                        color = TextMuted,
+                                        modifier = Modifier.clickable {
+                                            mgrScope.launch {
+                                                TunnelManager.panelClientAction(pUrl, pPass, "reset_traffic", dev.id)
+                                                reloadMgr()
+                                            }
+                                        },
+                                    )
+                                    Text(
+                                        "Удалить",
+                                        fontSize = 11.sp,
+                                        color = Rose,
+                                        modifier = Modifier.clickable {
+                                            mgrScope.launch {
+                                                TunnelManager.panelClientAction(pUrl, pPass, "delete", dev.id)
+                                                reloadMgr()
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                OutlinedButton(onClick = { managingServer = null }) { Text("Закрыть") }
+            },
+        )
+    }
+
+    mgrLogsDevice?.let { dev ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { mgrLogsDevice = null },
+            title = { Text("Логи: ${dev.name}", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    if (dev.logs.isEmpty()) "Событий и ошибок пока нет" else dev.logs.joinToString("\n"),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    modifier = Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = {
+                OutlinedButton(onClick = { mgrLogsDevice = null }) { Text("Закрыть") }
+            },
+        )
     }
 }
 

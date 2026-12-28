@@ -486,6 +486,13 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 		case "reset_traffic":
 			ok := clientStore.ResetTraffic(req.ID)
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": ok})
+		case "logs":
+			c, ok := clientStore.Get(req.ID)
+			if !ok {
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Устройство не найдено"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "logs": c.Logs, "client": c})
 		case "config":
 			c, ok := clientStore.Get(req.ID)
 			if !ok {
@@ -814,6 +821,7 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			})
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
 		if !isAuthed(r) {
 			_, _ = fmt.Fprint(w, webLoginHTML)
 			return
