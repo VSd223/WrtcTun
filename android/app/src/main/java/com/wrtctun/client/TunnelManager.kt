@@ -715,6 +715,23 @@ object TunnelManager {
         }
     }
 
+    suspend fun fetchPanelClientUri(panelUrl: String, panelPass: String, id: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cfgReq = JSONObject().apply {
+                put("action", "config")
+                put("id", id)
+            }
+            val cfgResp = panelRequest(panelUrl, panelPass, "api/clients", "POST", cfgReq.toString())
+            if (!cfgResp.optBoolean("ok", false)) throw IllegalStateException(cfgResp.optString("error", "Ошибка"))
+            val uri = cfgResp.optString("uri", "")
+            if (uri.isNotBlank()) uri else {
+                val raw = cfgResp.optString("config", "")
+                val b64 = android.util.Base64.encodeToString(raw.toByteArray(Charsets.UTF_8), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+                "wrtctun://$b64"
+            }
+        }
+    }
+
     suspend fun issuePanelTls(panelUrl: String, panelPass: String, domain: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = JSONObject().apply { put("domain", domain.trim()) }

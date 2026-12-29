@@ -472,10 +472,10 @@ fun ServerPanelScreen(
                                             copyText(context, "${pUrl.trimEnd('/')}/sub/${dev.subHash}")
                                             showAppNotice("Подписка скопирована")
                                         }
-                                        ActionIconBtn(Icons.Rounded.Code, "JSON", Emerald) {
+                                        ActionIconBtn(Icons.Rounded.ContentCopy, "Ссылка", Emerald) {
                                             scope.launch {
-                                                TunnelManager.fetchPanelClientConfig(pUrl, pPass, dev.id)
-                                                    .onSuccess { (_, cfgJson) -> copyText(context, cfgJson); showAppNotice("JSON скопирован") }
+                                                TunnelManager.fetchPanelClientUri(pUrl, pPass, dev.id)
+                                                    .onSuccess { uri -> copyText(context, uri); showAppNotice("Ссылка wrtctun:// скопирована") }
                                                     .onFailure { showAppNotice("Ошибка: ${it.message}") }
                                             }
                                         }
