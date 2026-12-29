@@ -155,12 +155,6 @@ go test -count=1 ./pkg/...
 
 ---
 
-## 🙏 Благодарности
-
-- **[@Sidylink](https://t.me/Sidylink)** *(Telegram)* — за предоставленный список публичных Jitsi TURN-серверов, добавленных в проект.
-
----
-
 ## 📜 Лицензия (GNU GPLv3)
 
 Этот проект распространяется под лицензией **GNU General Public License v3.0 (GPLv3)** с дополнительным требованием сохранения авторства (**Section 7b**) — см. [`LICENSE`](LICENSE) и [`NOTICE`](NOTICE).
