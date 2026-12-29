@@ -386,6 +386,7 @@
     </div>
     <div id="mp-base" class="mpane active">
       <div class="frow"><div class="flab">Примечание</div><input id="cName" placeholder="Например: iPhone-15"></div>
+      <div class="frow"><div class="flab">Пароль подключения</div><input id="cPass" placeholder="Автогенерация, если оставить пустым"></div>
       <div class="frow"><div class="flab">Сервис</div>
         <select id="cMode" onchange="toggleKtalkSub()">
           <option value="turn_direct">DION (TURN :51821)</option>
@@ -467,7 +468,7 @@
         <input id="subOut" readonly style="font-family:monospace;color:#34d399;flex:1;min-width:180px">
         <button class="btn-ok" onclick="copyTextVal(subOut.value,'Ссылка подписки скопирована!')">Копировать</button>
       </div>
-      <div style="font-size:11px;color:var(--muted);word-break:break-all">Хэш: <code id="subHashOut"></code></div>
+
     </div>
     <textarea id="cfgOut" readonly style="min-height:165px"></textarea>
     <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
@@ -542,6 +543,7 @@ function openCreateModal(){
   document.getElementById('createModalTitle').textContent='Создать подключение';
   document.getElementById('createSubmitBtn').textContent='Создать';
   document.getElementById('cName').value='';
+  document.getElementById('cPass').value='';
   document.getElementById('cMode').value='turn_direct';
   toggleKtalkSub();
   document.getElementById('cWorkers').value=4;
@@ -560,6 +562,7 @@ function openEditModal(id){
   document.getElementById('createModalTitle').textContent='Редактировать: '+c.name;
   document.getElementById('createSubmitBtn').textContent='Сохранить';
   document.getElementById('cName').value=c.name||'';
+  document.getElementById('cPass').value=c.pass||'';
   const km=['media_video','ws','ws_turbo','split_ws'];
   if(km.includes(c.mode)){
     document.getElementById('cMode').value='ktalk';
@@ -869,6 +872,7 @@ async function saveClient(){
     action: editingClientId?'edit':'create',
     id: editingClientId||'',
     name: cName.value.trim(),
+    pass: document.getElementById('cPass').value.trim(),
     mode: cMode.value==='ktalk'?document.getElementById('cKtalkSub').value:cMode.value,
     workers: +cWorkers.value||4,
     limit_gb: +cLimit.value||0,
@@ -937,7 +941,7 @@ async function showCfg(id){
   if(j.ok){
     document.getElementById('cfgOut').value=j.config;
     document.getElementById('subOut').value=j.sub_url||'';
-    document.getElementById('subHashOut').textContent=j.sub_hash||'';
+
     uriOut=j.uri||'';
     document.getElementById('cfgModal').style.display='grid';
   }

@@ -69,6 +69,8 @@ type peerAddrEntry struct {
 
 type directPeer struct {
 	clientID     string
+	managedID    string
+	cipher       *proto.ASTPCipher
 	session      string
 	tunIP        [4]byte
 	tag          uint16
@@ -204,6 +206,7 @@ type DirectUDPServer struct {
 	writeErr        atomic.Uint64
 	paused          atomic.Bool
 	authValidator   func(clientID, devicePass string) (bool, string)
+	passAuth        func(pkt []byte) (*proto.ASTPCipher, string, proto.AuthRequest, bool, bool, string)
 }
 
 func (s *DirectUDPServer) SetPaused(p bool) {
@@ -225,6 +228,12 @@ func (s *DirectUDPServer) IsPaused() bool {
 func (s *DirectUDPServer) SetAuthValidator(fn func(clientID, devicePass string) (bool, string)) {
 	s.mu.Lock()
 	s.authValidator = fn
+	s.mu.Unlock()
+}
+
+func (s *DirectUDPServer) SetPassAuth(fn func(pkt []byte) (*proto.ASTPCipher, string, proto.AuthRequest, bool, bool, string)) {
+	s.mu.Lock()
+	s.passAuth = fn
 	s.mu.Unlock()
 }
 
@@ -270,6 +279,7 @@ func (s *DirectUDPServer) SetHostRange(minH, maxH byte) {
 // DirectPeerSnapshot describes a connected peer for the web dashboard.
 type DirectPeerSnapshot struct {
 	ClientID   string `json:"client_id"`
+	ManagedID  string `json:"managed_id,omitempty"`
 	TunIP      string `json:"tun_ip"`
 	Tag        string `json:"tag"`
 	Relays     int    `json:"relays"`
@@ -320,6 +330,7 @@ func (s *DirectUDPServer) Snapshot() DirectServerSnapshot {
 		}
 		snap.Peers = append(snap.Peers, DirectPeerSnapshot{
 			ClientID:   p.clientID,
+			ManagedID:  p.managedID,
 			TunIP:      fmt.Sprintf("%d.%d.%d.%d", p.tunIP[0], p.tunIP[1], p.tunIP[2], p.tunIP[3]),
 			Tag:        fmt.Sprintf("0x%04x", p.tag),
 			Relays:     alive,
@@ -413,29 +424,59 @@ func (s *DirectUDPServer) Run(ctx context.Context) {
 		}
 		pktTag := binary.BigEndian.Uint16(buf[rtpDirectHdrLen : rtpDirectHdrLen+2])
 		if pktTag == proto.TagUntagged {
-			_, plain, err := openRTPDirect(s.cipher, buf[:n], proto.TagUntagged, true)
-			if err != nil {
-				continue
-			}
-			var req proto.AuthRequest
-			if json.Unmarshal(plain, &req) != nil || req.ClientID == "" {
-				continue
-			}
 			s.mu.RLock()
+			pa := s.passAuth
 			av := s.authValidator
 			s.mu.RUnlock()
-			if av != nil {
-				if ok, reason := av(req.ClientID, req.DevicePass); !ok {
-					rej := proto.AuthResponse{OK: false, Error: reason}
-					b, _ := json.Marshal(rej)
-					if wire, err := sealRTPDirect(s.cipher, proto.TagUntagged, b, 1, 0x52454A); err == nil {
-						_, _ = s.conn.WriteToUDP(wire, addr)
-					}
-					log.Printf("[DIRECT-UDP] Auth REJECTED client=%s from=%s reason=%s", req.ClientID, addr, reason)
+
+			var req proto.AuthRequest
+			var peerCipher *proto.ASTPCipher = s.cipher
+			var managedID string
+
+			if pa != nil {
+				cCipher, mID, parsedReq, matched, allowed, reason := pa(buf[:n])
+				if !matched {
+					log.Printf("[DIRECT-UDP] Auth REJECTED from=%s reason=%s", addr, reason)
 					continue
 				}
+				if !allowed {
+					rej := proto.AuthResponse{OK: false, Error: reason}
+					b, _ := json.Marshal(rej)
+					if wire, err := sealRTPDirect(cCipher, proto.TagUntagged, b, 1, 0x52454A); err == nil {
+						_, _ = s.conn.WriteToUDP(wire, addr)
+					}
+					log.Printf("[DIRECT-UDP] Auth REJECTED client=%s from=%s reason=%s", parsedReq.ClientID, addr, reason)
+					continue
+				}
+				req = parsedReq
+				peerCipher = cCipher
+				managedID = mID
+			} else {
+				_, plain, err := openRTPDirect(s.cipher, buf[:n], proto.TagUntagged, true)
+				if err != nil {
+					continue
+				}
+				if json.Unmarshal(plain, &req) != nil || req.ClientID == "" {
+					continue
+				}
+				if av != nil {
+					if ok, reason := av(req.ClientID, req.DevicePass); !ok {
+						rej := proto.AuthResponse{OK: false, Error: reason}
+						b, _ := json.Marshal(rej)
+						if wire, err := sealRTPDirect(s.cipher, proto.TagUntagged, b, 1, 0x52454A); err == nil {
+							_, _ = s.conn.WriteToUDP(wire, addr)
+						}
+						log.Printf("[DIRECT-UDP] Auth REJECTED client=%s from=%s reason=%s", req.ClientID, addr, reason)
+						continue
+					}
+				}
 			}
+
 			peer := s.allocatePeer(req.ClientID, addr)
+			peer.mu.Lock()
+			peer.cipher = peerCipher
+			peer.managedID = managedID
+			peer.mu.Unlock()
 			resp := proto.AuthResponse{
 				OK:        true,
 				SessionID: peer.session,
@@ -450,7 +491,7 @@ func (s *DirectUDPServer) Run(ctx context.Context) {
 				resp.MTU = s.mtu
 			}
 			b, _ := json.Marshal(resp)
-			if wire, err := sealRTPDirect(s.cipher, proto.TagUntagged, b, uint16(peer.seq.Add(1)), peer.ssrc); err == nil {
+			if wire, err := sealRTPDirect(peerCipher, proto.TagUntagged, b, uint16(peer.seq.Add(1)), peer.ssrc); err == nil {
 				_, _ = s.conn.WriteToUDP(wire, addr)
 			}
 			log.Printf("[DIRECT-UDP] Auth OK client=%s ip=%s tag=0x%04x from=%s", req.ClientID, resp.TunIP, peer.tag, addr)
@@ -464,7 +505,13 @@ func (s *DirectUDPServer) Run(ctx context.Context) {
 			s.noPeerErr.Add(1)
 			continue
 		}
-		_, plain, err := openRTPDirect(s.cipher, buf[:n], pktTag, false)
+		peer.mu.Lock()
+		pc := peer.cipher
+		peer.mu.Unlock()
+		if pc == nil {
+			pc = s.cipher
+		}
+		_, plain, err := openRTPDirect(pc, buf[:n], pktTag, false)
 		if err != nil || len(plain) == 0 {
 			s.decryptErr.Add(1)
 			continue
@@ -549,7 +596,13 @@ func (s *DirectUDPServer) SendToClient(pkt []byte) bool {
 	if addr == nil {
 		return false
 	}
-	wire, err := sealRTPDirect(s.cipher, tag, pkt, uint16(peer.seq.Add(1)), peer.ssrc)
+	peer.mu.Lock()
+	pc := peer.cipher
+	peer.mu.Unlock()
+	if pc == nil {
+		pc = s.cipher
+	}
+	wire, err := sealRTPDirect(pc, tag, pkt, uint16(peer.seq.Add(1)), peer.ssrc)
 	if err != nil {
 		return false
 	}
@@ -1328,9 +1381,15 @@ func RunTurnDirectClient(
 			if err != nil {
 				continue
 			}
-			if json.Unmarshal(plain, &resp) == nil && resp.OK {
-				_ = r.SetReadDeadline(time.Time{})
-				return resp, nil
+			if json.Unmarshal(plain, &resp) == nil {
+				if resp.OK {
+					_ = r.SetReadDeadline(time.Time{})
+					return resp, nil
+				}
+				if resp.Error != "" {
+					_ = r.SetReadDeadline(time.Time{})
+					return resp, fmt.Errorf("auth rejected: %s", resp.Error)
+				}
 			}
 		}
 		_ = r.SetReadDeadline(time.Time{})

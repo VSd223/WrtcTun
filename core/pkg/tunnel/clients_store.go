@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"wrtctun/pkg/proto"
 )
 
 // ManagedClient represents a 3x-ui style client/device entry with quota & expiry.
@@ -53,10 +55,11 @@ func (c *ManagedClient) computeStatus(now int64) string {
 }
 
 type ClientStore struct {
-	mu       sync.RWMutex
-	path     string
-	clients  map[string]*ManagedClient
-	lastSnap map[string]uint64 // key: clientID|tag -> last total bytes seen from DirectUDPServer
+	mu          sync.RWMutex
+	path        string
+	clients     map[string]*ManagedClient
+	lastSnap    map[string]uint64 // key: clientID|tag -> last total bytes seen from DirectUDPServer
+	passCiphers map[string]*proto.ASTPCipher
 }
 
 func NewClientStore() *ClientStore {
@@ -65,12 +68,31 @@ func NewClientStore() *ClientStore {
 		path = "wrtctun_clients.json"
 	}
 	s := &ClientStore{
-		path:     path,
-		clients:  make(map[string]*ManagedClient),
-		lastSnap: make(map[string]uint64),
+		path:        path,
+		clients:     make(map[string]*ManagedClient),
+		lastSnap:    make(map[string]uint64),
+		passCiphers: make(map[string]*proto.ASTPCipher),
 	}
 	s.load()
 	return s
+}
+
+func (s *ClientStore) cipherForPassLocked(pass string) *proto.ASTPCipher {
+	if pass == "" {
+		return nil
+	}
+	if s.passCiphers == nil {
+		s.passCiphers = make(map[string]*proto.ASTPCipher)
+	}
+	if c, ok := s.passCiphers[pass]; ok {
+		return c
+	}
+	c, err := proto.NewASTPCipher(pass)
+	if err != nil {
+		return nil
+	}
+	s.passCiphers[pass] = c
+	return c
 }
 
 func (s *ClientStore) load() {
@@ -164,7 +186,7 @@ func (s *ClientStore) addLogLocked(c *ManagedClient, msg string) {
 	}
 }
 
-func (s *ClientStore) Create(name, roomURL, mode string, workers int, limitGB float64, expiryDays int, expiresAt int64, maxDevices int, resetPeriod string) ManagedClient {
+func (s *ClientStore) Create(name, roomURL, mode string, workers int, limitGB float64, expiryDays int, expiresAt int64, maxDevices int, resetPeriod, pass string) ManagedClient {
 	now := time.Now().Unix()
 	if workers < 1 {
 		workers = 4
@@ -193,7 +215,7 @@ func (s *ClientStore) Create(name, roomURL, mode string, workers int, limitGB fl
 		ExpiryDays:  expiryDays,
 		MaxDevices:  maxDevices,
 		SubHash:     newSubHash(),
-		Pass:        newDevicePass(),
+		Pass:        func() string { if pp := strings.TrimSpace(pass); pp != "" { return pp }; return newDevicePass() }(),
 		ResetPeriod: resetPeriod,
 		NextResetAt: nextResetTimestamp(resetPeriod, now),
 		ExpiresAt:   expAt,
@@ -218,7 +240,7 @@ func (s *ClientStore) Create(name, roomURL, mode string, workers int, limitGB fl
 }
 
 
-func (s *ClientStore) Update(id, name, roomURL, mode string, workers int, limitGB float64, expiresAt int64, maxDevices int, resetPeriod string) (ManagedClient, bool) {
+func (s *ClientStore) Update(id, name, roomURL, mode string, workers int, limitGB float64, expiresAt int64, maxDevices int, resetPeriod, pass string) (ManagedClient, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, ok := s.clients[id]
@@ -227,6 +249,9 @@ func (s *ClientStore) Update(id, name, roomURL, mode string, workers int, limitG
 	}
 	if strings.TrimSpace(name) != "" {
 		c.Name = strings.TrimSpace(name)
+	}
+	if strings.TrimSpace(pass) != "" {
+		c.Pass = strings.TrimSpace(pass)
 	}
 	c.RoomURL = roomURL
 	if mode != "" {
@@ -381,7 +406,11 @@ func (s *ClientStore) SyncFromPeers(peers []DirectPeerSnapshot) (kickTags []stri
 		if total >= prev {
 			delta := total - prev
 			s.lastSnap[key] = total
-			if c, ok := s.clients[p.ClientID]; ok {
+			c, ok := s.clients[p.ManagedID]
+			if !ok {
+				c, ok = s.clients[p.ClientID]
+			}
+			if ok {
 				if delta > 0 {
 					c.UsedBytes += delta
 					dirty = true
@@ -464,6 +493,7 @@ func (s *ClientStore) SyncInstalledProtocols(mode string, rooms []string) {
 			Mode:      sp.mode,
 			Workers:   sp.workers,
 			SubHash:   newSubHash(),
+			Pass:      newDevicePass(),
 			Enabled:   true,
 			CreatedAt: now,
 			Status:    "active",
@@ -509,4 +539,54 @@ func (s *ClientStore) ValidateDevicePass(devicePass string) (ManagedClient, bool
 		}
 	}
 	return ManagedClient{}, false, "неверный пароль устройства"
+}
+
+// AuthenticateDirectPacket decrypts a TagUntagged AuthRequest packet using per-client passwords.
+// It returns the matching client cipher, managed client ID, parsed AuthRequest, whether any client
+// password matched, whether the client is allowed to connect, and a rejection reason if not.
+func (s *ClientStore) AuthenticateDirectPacket(pkt []byte) (*proto.ASTPCipher, string, proto.AuthRequest, bool, bool, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().Unix()
+	if len(s.clients) == 0 {
+		return nil, "", proto.AuthRequest{}, false, false, "в панели не создано ни одного устройства"
+	}
+	for _, c := range s.clients {
+		if c.Pass == "" {
+			continue
+		}
+		cCipher := s.cipherForPassLocked(c.Pass)
+		if cCipher == nil {
+			continue
+		}
+		_, plain, err := openRTPDirect(cCipher, pkt, proto.TagUntagged, true)
+		if err != nil {
+			continue
+		}
+		var req proto.AuthRequest
+		if json.Unmarshal(plain, &req) != nil || req.ClientID == "" {
+			continue
+		}
+		c.Status = c.computeStatus(now)
+		if !c.Enabled {
+			s.addLogLocked(c, "Вход отклонён: устройство отключено")
+			s.saveLocked()
+			return cCipher, c.ID, req, true, false, "устройство отключено"
+		}
+		if c.Status == "expired" {
+			s.addLogLocked(c, "Вход отклонён: срок действия истёк")
+			s.saveLocked()
+			return cCipher, c.ID, req, true, false, "срок действия истёк"
+		}
+		if c.Status == "limit_reached" {
+			s.addLogLocked(c, "Вход отклонён: исчерпан лимит ГБ")
+			s.saveLocked()
+			return cCipher, c.ID, req, true, false, "исчерпан лимит трафика"
+		}
+		c.LastSeen = now
+		s.addLogLocked(c, "Успешная авторизация")
+		s.saveLocked()
+		return cCipher, c.ID, req, true, true, ""
+	}
+	return nil, "", proto.AuthRequest{}, false, false, "неверный пароль"
 }

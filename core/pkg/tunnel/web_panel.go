@@ -30,7 +30,7 @@ import (
 )
 
 // ServerVersion is the current wrtctun-server version (can be overridden via -ldflags).
-var ServerVersion = "1.1.9"
+var ServerVersion = "1.2.0"
 
 const autoUpdateFlagPath = "/etc/wrtctun/autoupdate"
 
@@ -290,15 +290,11 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 	startedAt := time.Now()
 	mux := http.NewServeMux()
 	clientStore := NewClientStore()
-	authCheck := func(clientID, devicePass string) (bool, string) {
-		_, ok, reason := clientStore.ValidateDevicePass(devicePass)
-		return ok, reason
-	}
 	if udpSrv != nil {
-		udpSrv.SetAuthValidator(authCheck)
+		udpSrv.SetPassAuth(clientStore.AuthenticateDirectPacket)
 	}
 	if jitsiUdpSrv != nil {
-		jitsiUdpSrv.SetAuthValidator(authCheck)
+		jitsiUdpSrv.SetPassAuth(clientStore.AuthenticateDirectPacket)
 	}
 	clientStore.SyncInstalledProtocols(mode, rooms)
 
@@ -344,11 +340,15 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 		if strings.EqualFold(c.Mode, "turn_postgres") {
 			port = jitsiPort
 		}
+		passVal := c.Pass
+		if c.Mode == "media_video" || c.Mode == "ws" || c.Mode == "ws_turbo" || c.Mode == "split_ws" {
+			passVal = tunnelPass
+		}
 		cfgObj := map[string]any{
 			"v":        3,
 			"name":     c.Name,
 			"room":     c.RoomURL,
-			"pass":     tunnelPass,
+			"pass":     passVal,
 			"mode":     c.Mode,
 			"profile":  profile,
 			"bwe":      "off",
@@ -360,8 +360,6 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			"turn_bal": true,
 			"host":     host,
 			"udp":      host + ":" + port,
-			"uid":         c.SubHash,
-			"device_pass": c.Pass,
 		}
 		b, _ := json.MarshalIndent(cfgObj, "", "  ")
 		compact, _ := json.Marshal(cfgObj)
@@ -675,6 +673,7 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			ExpiresAt   int64   `json:"expires_at"`
 			MaxDevices  int     `json:"max_devices"`
 			ResetPeriod string  `json:"reset_period"`
+			Pass        string  `json:"pass"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&req); err != nil {
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
@@ -688,10 +687,10 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 					roomVal = strings.Join(autoRooms, ", ")
 				}
 			}
-			c := clientStore.Create(req.Name, roomVal, req.Mode, req.Workers, req.LimitGB, req.ExpiryDays, req.ExpiresAt, req.MaxDevices, req.ResetPeriod)
+			c := clientStore.Create(req.Name, roomVal, req.Mode, req.Workers, req.LimitGB, req.ExpiryDays, req.ExpiresAt, req.MaxDevices, req.ResetPeriod, req.Pass)
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "client": c})
 		case "edit":
-			c, ok := clientStore.Update(req.ID, req.Name, req.RoomURL, req.Mode, req.Workers, req.LimitGB, req.ExpiresAt, req.MaxDevices, req.ResetPeriod)
+			c, ok := clientStore.Update(req.ID, req.Name, req.RoomURL, req.Mode, req.Workers, req.LimitGB, req.ExpiresAt, req.MaxDevices, req.ResetPeriod, req.Pass)
 			if !ok {
 				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Устройство не найдено"})
 				return
@@ -711,7 +710,7 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 			ok, enabled := clientStore.Toggle(req.ID)
 			if ok && !enabled {
 				for _, p := range combinedSnapshot().Peers {
-					if p.ClientID == req.ID {
+					if p.ManagedID == req.ID || p.ClientID == req.ID {
 						kickAny(p.Tag)
 					}
 				}
