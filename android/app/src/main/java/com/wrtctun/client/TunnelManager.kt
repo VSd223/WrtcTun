@@ -241,7 +241,6 @@ object TunnelManager {
             .putBoolean("turnBalance", cfg.turnBalance)
             .putBoolean("showTestFeatures", cfg.showTestFeatures)
             .putBoolean("adBlockEnabled", cfg.adBlockEnabled)
-            .putBoolean("autoNewRoomOnStart", cfg.autoNewRoomOnStart)
             .apply()
     }
 
@@ -2140,7 +2139,7 @@ object TunnelManager {
     fun setAutoNewRoomOnStart(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("autoNewRoomOnStart", enabled)
-            .apply()
+            .commit()
     }
 
     fun isTurnFlowPin(context: Context): Boolean =

@@ -15,15 +15,21 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 object RuBlocklistManager {
-    private const val URL_BASE =
+    const val URL_BASE =
         "https://raw.githubusercontent.com/UnRKN/ru-blocklist/refs/heads/main/ru-blocklist.txt"
-    private const val URL_EXT =
+    const val URL_EXT =
         "https://raw.githubusercontent.com/UnRKN/ru-blocklist/refs/heads/main/ru-blocklist-ext.txt"
+
+    const val SOURCE_UNRKN_FULL = "unrkn_full"
+    const val SOURCE_UNRKN_BASE = "unrkn_base"
+    const val SOURCE_CUSTOM = "custom"
 
     private const val PREFS = "wrtctun_prefs"
     private const val KEY_LAST_CHECK = "ru_list_last_check_ms"
     private const val KEY_HASH = "ru_list_sha256"
     private const val KEY_CIDR_VER = "ru_list_cidr_ver"
+    private const val KEY_SOURCE_MODE = "ru_list_source_mode"
+    private const val KEY_CUSTOM_URLS = "ru_list_custom_urls"
     private const val CIDR_CACHE_VERSION = 2
     private const val AUTO_CHECK_INTERVAL_MS = 6L * 3600L * 1000L
 
@@ -32,6 +38,35 @@ object RuBlocklistManager {
 
     private val bgResolveStarted = AtomicBoolean(false)
     private val bgSyncStarted = AtomicBoolean(false)
+
+    fun getSourceMode(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_SOURCE_MODE, SOURCE_UNRKN_FULL) ?: SOURCE_UNRKN_FULL
+
+    fun setSourceMode(context: Context, mode: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_SOURCE_MODE, mode).commit()
+    }
+
+    fun getCustomUrls(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_CUSTOM_URLS, "") ?: ""
+
+    fun setCustomUrls(context: Context, urls: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_CUSTOM_URLS, urls.trim()).commit()
+    }
+
+    fun getActiveUrls(context: Context): List<String> = when (getSourceMode(context)) {
+        SOURCE_UNRKN_BASE -> listOf(URL_BASE)
+        SOURCE_CUSTOM -> getCustomUrls(context)
+            .split('\n', ',', ';', ' ')
+            .map { it.trim() }
+            .filter { it.startsWith("http://") || it.startsWith("https://") }
+            .distinct()
+            .ifEmpty { listOf(URL_BASE) }
+        else -> listOf(URL_BASE, URL_EXT)
+    }
 
     fun loadDomains(context: Context): List<String> {
         val local = File(context.filesDir, FILE_DOMAINS)
@@ -92,8 +127,9 @@ object RuBlocklistManager {
         val sp = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val lastCheck = sp.getLong(KEY_LAST_CHECK, 0L)
         val now = System.currentTimeMillis()
+        val domainsFile = File(appCtx.filesDir, FILE_DOMAINS)
         val cidrsFile = File(appCtx.filesDir, FILE_CIDRS)
-        if (now - lastCheck < AUTO_CHECK_INTERVAL_MS && cidrsFile.exists() && cidrsFile.length() > 0L) {
+        if (now - lastCheck < AUTO_CHECK_INTERVAL_MS && domainsFile.exists() && domainsFile.length() > 0L && cidrsFile.exists() && cidrsFile.length() > 0L) {
             return
         }
         if (!bgSyncStarted.compareAndSet(false, true)) return
@@ -204,13 +240,22 @@ object RuBlocklistManager {
         return digest.joinToString("") { "%02x".format(it) }
     }
 
+    private fun parseDomainLine(raw: String): String {
+        var clean = raw.trim().lowercase()
+        if (clean.isEmpty() || clean.startsWith("#") || clean.startsWith("!") || clean.startsWith("//")) return ""
+        clean = clean.removePrefix("domain:").removePrefix("full:").removePrefix("regexp:").trim()
+        if (clean.contains(" ")) clean = clean.substringBefore(" ").trim()
+        if (clean.startsWith("*.")) clean = clean.removePrefix("*.")
+        return clean
+    }
+
     private fun syncIfChangedSync(context: Context, forceResolve: Boolean): Result<Triple<Boolean, Int, Int>> =
         runCatching {
             val set = LinkedHashSet<String>()
-            for (u in listOf(URL_BASE, URL_EXT)) {
+            for (u in getActiveUrls(context)) {
                 val conn = (URL(u).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 10_000
-                    readTimeout = 15_000
+                    connectTimeout = 8_000
+                    readTimeout = 12_000
                     requestMethod = "GET"
                 }
                 try {
@@ -219,8 +264,8 @@ object RuBlocklistManager {
                         error("HTTP $code при загрузке $u")
                     }
                     conn.inputStream.bufferedReader().forEachLine { line ->
-                        val clean = line.trim().lowercase()
-                        if (clean.isNotEmpty() && !clean.startsWith("#")) {
+                        val clean = parseDomainLine(line)
+                        if (clean.isNotEmpty()) {
                             set.add(clean)
                         }
                     }
@@ -244,11 +289,36 @@ object RuBlocklistManager {
 
             if (changed || forceResolve || !cidrsFile.exists() || cidrsFile.length() == 0L) {
                 File(context.filesDir, FILE_DOMAINS).writeText(content)
-                val cidrs = resolveAndCacheCidrs(context.applicationContext, merged, timeoutMs = 12_000L)
                 sp.edit().putString(KEY_HASH, newHash).apply()
+                val cidrs = resolveAndCacheCidrs(context.applicationContext, merged, timeoutMs = 4_500L)
                 Triple(changed, merged.size, cidrs.size)
             } else {
                 Triple(false, merged.size, loadCachedCidrs(context).size)
+            }
+        }
+
+    suspend fun fetchDomainsFromUrl(rawUrl: String): Result<List<String>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val u = rawUrl.trim()
+                require(u.startsWith("http://") || u.startsWith("https://")) { "Укажите http:// или https:// ссылку" }
+                val conn = (URL(u).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8_000
+                    readTimeout = 12_000
+                    requestMethod = "GET"
+                }
+                val list = LinkedHashSet<String>()
+                try {
+                    val code = conn.responseCode
+                    if (code !in 200..299) error("HTTP $code")
+                    conn.inputStream.bufferedReader().forEachLine { line ->
+                        val clean = parseDomainLine(line)
+                        if (clean.isNotEmpty()) list.add(clean)
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+                list.toList()
             }
         }
 

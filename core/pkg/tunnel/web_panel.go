@@ -30,7 +30,7 @@ import (
 )
 
 // ServerVersion is the current wrtctun-server version (can be overridden via -ldflags).
-var ServerVersion = "1.2.0"
+var ServerVersion = "1.2.1"
 
 const autoUpdateFlagPath = "/etc/wrtctun/autoupdate"
 

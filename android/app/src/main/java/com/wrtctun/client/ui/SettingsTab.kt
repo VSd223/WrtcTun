@@ -856,7 +856,16 @@ fun ExclusionsTab(
 
         var ruDomainCount by remember { mutableStateOf(RuBlocklistManager.getDomainCount(context)) }
         var updatingRuList by remember { mutableStateOf(false) }
+        var ruSourceMode by remember { mutableStateOf(RuBlocklistManager.getSourceMode(context)) }
+        var customRuUrls by remember { mutableStateOf(RuBlocklistManager.getCustomUrls(context)) }
         val exScope = rememberCoroutineScope()
+
+        LaunchedEffect(Unit) {
+            if (cfg.excludeRuPack) {
+                RuBlocklistManager.autoSyncInBackground(context)
+            }
+            ruDomainCount = RuBlocklistManager.getDomainCount(context)
+        }
 
         AppSectionCard(
             contentPadding = PaddingValues(16.dp),
@@ -869,28 +878,92 @@ fun ExclusionsTab(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
-                        "RU-исключения UnRKN (без VPN)",
+                        "RU-исключения GitHub (без VPN)",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        "$ruDomainCount доменов UnRKN (автообновление при изменениях) идут напрямую, минуя туннель",
+                        "$ruDomainCount доменов (автообновление с GitHub) идут напрямую, минуя туннель",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Switch(
                     checked = cfg.excludeRuPack,
-                    onCheckedChange = { onChange(cfg.copy(excludeRuPack = it)) },
+                    onCheckedChange = {
+                        onChange(cfg.copy(excludeRuPack = it))
+                        if (it) RuBlocklistManager.autoSyncInBackground(context)
+                    },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = WDTTColors.connected,
                     ),
                 )
             }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(
+                    RuBlocklistManager.SOURCE_UNRKN_FULL to "UnRKN Полный",
+                    RuBlocklistManager.SOURCE_UNRKN_BASE to "UnRKN Базовый",
+                    RuBlocklistManager.SOURCE_CUSTOM to "Свои ссылки",
+                ).forEach { (modeKey, label) ->
+                    val sel = ruSourceMode == modeKey
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                        else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .clickable {
+                                ruSourceMode = modeKey
+                                RuBlocklistManager.setSourceMode(context, modeKey)
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (ruSourceMode == RuBlocklistManager.SOURCE_CUSTOM) {
+                OutlinedTextField(
+                    value = customRuUrls,
+                    onValueChange = {
+                        customRuUrls = it
+                        RuBlocklistManager.setCustomUrls(context, it)
+                    },
+                    label = { Text("Ссылки на списки GitHub (через запятую или с новой строки)", fontSize = 11.sp) },
+                    placeholder = { Text("https://raw.githubusercontent.com/...", fontSize = 12.sp) },
+                    singleLine = false,
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                )
+            }
+
             OutlinedButton(
                 onClick = {
                     if (updatingRuList) return@OutlinedButton
+                    if (ruSourceMode == RuBlocklistManager.SOURCE_CUSTOM) {
+                        RuBlocklistManager.setCustomUrls(context, customRuUrls)
+                    }
                     updatingRuList = true
                     exScope.launch {
                         val res = RuBlocklistManager.updateFromGitHub(context)
@@ -910,7 +983,7 @@ fun ExclusionsTab(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
             ) {
                 Text(
-                    if (updatingRuList) "Загрузка UnRKN и резолв..." else "Обновить RU-список (UnRKN)",
+                    if (updatingRuList) "Загрузка списка с GitHub..." else "Обновить список с GitHub",
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
                 )
