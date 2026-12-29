@@ -207,7 +207,7 @@ fn decode_protected(b64: &str) -> Option<String> {
 }
 
 pub fn parse_config_input(raw: &str) -> Option<(String, TunnelConfig)> {
-    let trimmed = raw.trim();
+    let trimmed = raw.trim().trim_start_matches('\u{feff}').trim();
     if trimmed.is_empty() {
         return None;
     }
@@ -235,17 +235,19 @@ pub fn parse_config_input(raw: &str) -> Option<(String, TunnelConfig)> {
 
     let v: serde_json::Value = serde_json::from_str(&json_str).ok()?;
     let mut cfg = TunnelConfig::default();
-    let host = v.get("host").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+    let host = v.get("host").or_else(|| v.get("server")).or_else(|| v.get("ip")).and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
     let udp = v.get("udp").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+    let mode_hint = v.get("mode").and_then(|x| x.as_str()).unwrap_or("").trim();
+    let default_port = if mode_hint.eq_ignore_ascii_case("turn_postgres") { "51823" } else { "51821" };
     cfg.server_udp = if !udp.is_empty() {
         udp
     } else if !host.is_empty() {
-        format!("{host}:51821")
+        format!("{host}:{default_port}")
     } else {
         String::new()
     };
-    cfg.room_url = v.get("room").and_then(|x| x.as_str()).unwrap_or("").to_string();
-    cfg.password = v.get("pass").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    cfg.room_url = v.get("room").or_else(|| v.get("room_url")).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    cfg.password = v.get("pass").or_else(|| v.get("password")).and_then(|x| x.as_str()).unwrap_or("").to_string();
     cfg.device_pass = v.get("device_pass").and_then(|x| x.as_str()).unwrap_or("").to_string();
     cfg.wrtc_mode = v
         .get("mode")
@@ -294,7 +296,6 @@ pub fn export_config_json(name: &str, cfg: &TunnelConfig) -> String {
         "name": name,
         "room": cfg.room_url,
         "pass": cfg.password,
-        "device_pass": cfg.device_pass,
         "mode": cfg.wrtc_mode,
         "profile": cfg.profile,
         "workers": cfg.workers,

@@ -2239,8 +2239,9 @@ impl WrtcTunPcApp {
             }
 
             if self.show_import_box {
-                ui.add(egui::TextEdit::multiline(&mut self.import_text).margin(Margin::symmetric(12.0_f32, 10.0_f32)).hint_text("Вставьте JSON из 3x-UI веб-панели или wrtctun://...").desired_rows(4).desired_width(ui.available_width() - 4.0_f32));
-                if ui.add(Self::accent_btn("Применить импорт", p.ok, Color32::from_rgb(5, 16, 24), 150.0_f32)).clicked() {
+                ui.add(egui::TextEdit::multiline(&mut self.import_text).margin(Margin::symmetric(12.0_f32, 10.0_f32)).hint_text("Вставьте wrtctun://... или JSON, например:\n{\"name\":\"PC\",\"udp\":\"1.2.3.4:51823\",\"pass\":\"пароль\",\"mode\":\"turn_postgres\",\"workers\":4}").desired_rows(5).desired_width(ui.available_width() - 4.0_f32));
+                ui.horizontal(|ui| {
+                    if ui.add(Self::accent_btn("Применить импорт", p.ok, Color32::from_rgb(5, 16, 24), 150.0_f32)).clicked() {
                     if let Some((name, cfg)) = parse_config_input(&self.import_text) {
                         let id = format!("imp_{}", self.state.profiles.len() + 1);
                         self.state.profiles.push(SavedProfile { id: id.clone(), name: name.clone(), config: cfg.clone() });
@@ -2251,9 +2252,13 @@ impl WrtcTunPcApp {
                         save_state(&self.state);
                         self.show_notice(format!("Профиль «{name}» импортирован"));
                     } else {
-                        self.show_notice("Не удалось распознать конфиг");
+                        self.show_notice("Не удалось распознать конфиг (проверьте JSON или wrtctun://)");
                     }
-                }
+                    }
+                    if ui.add(Self::accent_btn("Вставить пример JSON", p.inner, p.text, 165.0_f32)).clicked() {
+                        self.import_text = "{\n  \"name\": \"My-PC\",\n  \"host\": \"185.240.121.28\",\n  \"udp\": \"185.240.121.28:51823\",\n  \"pass\": \"ваш_пароль\",\n  \"mode\": \"turn_postgres\",\n  \"room\": \"wrtc://jitsi.postgrespro.ru/wt-123456\",\n  \"workers\": 4\n}".to_string();
+                    }
+                });
             }
 
             ui.horizontal(|ui| {
