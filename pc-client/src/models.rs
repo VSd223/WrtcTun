@@ -54,6 +54,7 @@ pub struct TunnelConfig {
     pub http_addr: String,
     pub room_url: String,
     pub password: String,
+    pub device_pass: String,
     pub wrtc_mode: String, // turn_direct | media_video | ws | ws_turbo | split_ws | auto
     pub profile: String,   // direct | warp
     pub workers: u32,
@@ -74,6 +75,7 @@ impl Default for TunnelConfig {
             http_addr: "127.0.0.1:10809".into(),
             room_url: String::new(),
             password: String::new(),
+            device_pass: String::new(),
             wrtc_mode: "turn_direct".into(),
             profile: "direct".into(),
             workers: 4,
@@ -151,6 +153,8 @@ pub struct AppStatePersist {
     pub profiles: Vec<SavedProfile>,
     pub active_profile_id: String,
     pub server: ServerConfig,
+    pub auto_new_room_on_start: bool,
+    pub turn_flow_pin: bool,
 }
 
 fn state_path() -> PathBuf {
@@ -242,6 +246,7 @@ pub fn parse_config_input(raw: &str) -> Option<(String, TunnelConfig)> {
     };
     cfg.room_url = v.get("room").and_then(|x| x.as_str()).unwrap_or("").to_string();
     cfg.password = v.get("pass").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    cfg.device_pass = v.get("device_pass").and_then(|x| x.as_str()).unwrap_or("").to_string();
     cfg.wrtc_mode = v
         .get("mode")
         .and_then(|x| x.as_str())
@@ -289,6 +294,7 @@ pub fn export_config_json(name: &str, cfg: &TunnelConfig) -> String {
         "name": name,
         "room": cfg.room_url,
         "pass": cfg.password,
+        "device_pass": cfg.device_pass,
         "mode": cfg.wrtc_mode,
         "profile": cfg.profile,
         "workers": cfg.workers,

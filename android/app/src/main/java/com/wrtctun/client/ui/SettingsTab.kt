@@ -319,6 +319,71 @@ fun SettingsTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Новый звонок при каждом запуске (тест)",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                    )
+                    Text(
+                        "При старте определяет TURN-метод по порту (:51821 DION, :51823 Jitsi PostgresPro+Pesochnitsa) и создаёт свежую ссылку; для :51820 (SFU) остаётся ссылка из профиля",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                    )
+                }
+                val autoRoomCtx = LocalContext.current
+                var autoNewRoom by remember { mutableStateOf(TunnelManager.isAutoNewRoomOnStart(autoRoomCtx)) }
+                Switch(
+                    checked = autoNewRoom,
+                    onCheckedChange = {
+                        autoNewRoom = it
+                        TunnelManager.setAutoNewRoomOnStart(autoRoomCtx, it)
+                        onChange(cfg.copy(autoNewRoomOnStart = it))
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = WDTTColors.connected,
+                    ),
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Умная привязка потоков TURN (тест)",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                    )
+                    Text(
+                        "Закрепляет каждый TCP/UDP-поток за своим воркером (убирает рассинхрон пакетов и просадки скорости при 4+ воркерах)",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                    )
+                }
+                val flowPinCtx = LocalContext.current
+                var turnFlowPin by remember { mutableStateOf(TunnelManager.isTurnFlowPin(flowPinCtx)) }
+                Switch(
+                    checked = turnFlowPin,
+                    onCheckedChange = {
+                        turnFlowPin = it
+                        TunnelManager.setTurnFlowPin(flowPinCtx, it)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = WDTTColors.connected,
+                    ),
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -653,7 +653,7 @@ impl eframe::App for WrtcTunPcApp {
                     if cfg.password.trim().is_empty() || ((cfg.wrtc_mode == "turn_direct" || cfg.wrtc_mode == "turn_postgres") && cfg.server_udp.trim().is_empty()) {
                         self.show_notice("Укажите IP:Порт, пароль или импортируйте конфиг во вкладке Профили");
                     } else {
-                        self.runner.start(cfg);
+                        self.runner.start_with_opts(cfg, self.state.auto_new_room_on_start, self.state.turn_flow_pin);
                     }
                 }
             }
@@ -1090,14 +1090,14 @@ impl eframe::App for WrtcTunPcApp {
                             (Tab::Settings, "Настройки"),
                             (Tab::Logs, "Логи"),
                         ];
-                        let dock_w = (ui.available_width() - 8.0_f32).clamp(320.0_f32, 500.0_f32);
-                        let dock_h = 50.0_f32;
+                        let dock_w = (ui.available_width() - 8.0_f32).clamp(340.0_f32, 520.0_f32);
+                        let dock_h = 60.0_f32;
                         let (dock_rect, _) = ui.allocate_exact_size(Vec2::new(dock_w, dock_h), egui::Sense::hover());
                         ui.painter().rect(
                             dock_rect,
-                            Rounding::same(25.0_f32),
-                            Color32::from_rgba_unmultiplied(p.card.r(), p.card.g(), p.card.b(), 155),
-                            Stroke::new(1.0_f32, p.border.linear_multiply(0.75_f32)),
+                            Rounding::same(30.0_f32),
+                            Color32::from_rgba_unmultiplied(p.card.r(), p.card.g(), p.card.b(), 215),
+                            Stroke::new(1.2_f32, p.border.linear_multiply(0.9_f32)),
                         );
 
                         let pad = 6.0_f32;
@@ -1144,21 +1144,21 @@ impl eframe::App for WrtcTunPcApp {
                         );
                         ui.painter().rect(
                             pill_r,
-                            Rounding::same(19.0_f32),
-                            Color32::from_rgba_unmultiplied(255, 255, 255, 28),
-                            Stroke::NONE,
+                            Rounding::same(24.0_f32),
+                            Color32::from_rgba_unmultiplied(p.ok.r(), p.ok.g(), p.ok.b(), 28),
+                            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(p.ok.r(), p.ok.g(), p.ok.b(), 75)),
                         );
 
                         for (i, (t, lbl)) in items.iter().enumerate() {
                             let cr = cell_rects[i];
                             let active = self.tab == *t;
-                            let col = if active { Color32::WHITE } else { p.muted };
-                            Self::draw_nav_icon(ui.painter(), *t, Pos2::new(cr.left() + 18.0_f32, cr.center().y), col);
+                            let col = if active { p.ok } else { p.muted };
+                            Self::draw_nav_icon(ui.painter(), *t, Pos2::new(cr.center().x, cr.top() + 15.0_f32), col);
                             ui.painter().text(
-                                Pos2::new(cr.left() + 31.0_f32, cr.center().y),
-                                egui::Align2::LEFT_CENTER,
+                                Pos2::new(cr.center().x, cr.bottom() - 11.0_f32),
+                                egui::Align2::CENTER_CENTER,
                                 *lbl,
-                                FontId::proportional(11.5_f32),
+                                FontId::proportional(11.0_f32),
                                 col,
                             );
                         }
@@ -1606,7 +1606,7 @@ impl WrtcTunPcApp {
                             if cfg.password.trim().is_empty() || ((cfg.wrtc_mode == "turn_direct" || cfg.wrtc_mode == "turn_postgres") && cfg.server_udp.trim().is_empty()) {
                                 self.show_notice("Укажите IP:Порт, пароль или импортируйте конфиг во вкладке Профили");
                             } else {
-                                self.runner.start(cfg);
+                                self.runner.start_with_opts(cfg, self.state.auto_new_room_on_start, self.state.turn_flow_pin);
                             }
                         }
                     }
@@ -1869,7 +1869,7 @@ impl WrtcTunPcApp {
                                     .map(|d| d.as_millis())
                                     .unwrap_or(123456);
                                 let code = (ms % 900000) + 100000;
-                                self.state.active_config.room_url = format!("wrtc://jitsi.postgrespro.ru/room{code}");
+                                self.state.active_config.room_url = format!("wrtc://jitsi.postgrespro.ru/wt{code},wrtc://meet.pesochnitsa.net/wt{code},wrtc://jitsi.4lapy.ru/wt{code},wrtc://jitsi.crpt.ru/wt{code}");
                                 self.state.active_config.wrtc_mode = "turn_postgres".into();
                                 save_state(&self.state);
                             }
@@ -2199,7 +2199,6 @@ impl WrtcTunPcApp {
                                 ("turn_postgres", "TURN (Jitsi)"),
                                 ("ws", "SFU (WS)"),
                                 ("media_video", "SFU (Video)"),
-                                ("tcp_direct", "TCP Direct"),
                                 ("auto", "Auto"),
                             ] {
                                 let sel = self.manual_cfg.wrtc_mode == val;
@@ -2324,31 +2323,46 @@ impl WrtcTunPcApp {
                 .inner_margin(Margin::same(14.0_f32))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(&prof.name).size(15.0_f32).strong().color(if active { p.accent_bright } else { p.text }));
-                                if active {
-                                    Frame::none()
-                                        .fill(p.ok.linear_multiply(0.18_f32))
-                                        .rounding(Rounding::same(99.0_f32))
-                                        .inner_margin(Margin::symmetric(8.0_f32, 2.0_f32))
-                                        .show(ui, |ui| {
-                                            ui.label(RichText::new("АКТИВЕН").size(10.0_f32).strong().color(p.ok));
-                                        });
-                                }
+                        let max_text_w = (ui.available_width() - 180.0_f32).max(120.0_f32);
+                        ui.allocate_ui(Vec2::new(max_text_w, 0.0_f32), |ui| {
+                            ui.set_max_width(max_text_w);
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    let name_max = if active { (max_text_w - 72.0_f32).max(60.0_f32) } else { max_text_w };
+                                    ui.add_sized(
+                                        Vec2::new(name_max, 20.0_f32),
+                                        egui::Label::new(
+                                            RichText::new(&prof.name)
+                                                .size(15.0_f32)
+                                                .strong()
+                                                .color(if active { p.accent_bright } else { p.text })
+                                        ).truncate(),
+                                    );
+                                    if active {
+                                        Frame::none()
+                                            .fill(p.ok.linear_multiply(0.18_f32))
+                                            .rounding(Rounding::same(99.0_f32))
+                                            .inner_margin(Margin::symmetric(8.0_f32, 2.0_f32))
+                                            .show(ui, |ui| {
+                                                ui.label(RichText::new("АКТИВЕН").size(10.0_f32).strong().color(p.ok));
+                                            });
+                                    }
+                                });
+                                let mode_tag = if prof.config.desktop_mode == DesktopMode::Tun { "TUN" } else { "Proxy" };
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(format!(
+                                            "{} • {} • {} ворк. • {}",
+                                            Self::mode_label(&prof.config.wrtc_mode),
+                                            if prof.config.server_udp.is_empty() { "без UDP" } else { &prof.config.server_udp },
+                                            prof.config.workers,
+                                            mode_tag,
+                                        ))
+                                        .size(11.5_f32)
+                                        .color(p.muted),
+                                    ).truncate(),
+                                );
                             });
-                            let mode_tag = if prof.config.desktop_mode == DesktopMode::Tun { "TUN" } else { "Proxy" };
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} • {} • {} ворк. • {}",
-                                    Self::mode_label(&prof.config.wrtc_mode),
-                                    if prof.config.server_udp.is_empty() { "без UDP" } else { &prof.config.server_udp },
-                                    prof.config.workers,
-                                    mode_tag,
-                                ))
-                                .size(11.5_f32)
-                                .color(p.muted),
-                            );
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if Self::draw_profile_icon_btn(
@@ -2957,6 +2971,12 @@ impl WrtcTunPcApp {
                 save_state(&self.state);
             }
             if Self::toggle_switch(ui, &mut self.state.active_config.turn_balance, "Балансировка воркеров по TURN-релеям", p) {
+                save_state(&self.state);
+            }
+            if Self::toggle_switch(ui, &mut self.state.auto_new_room_on_start, "Новый звонок при каждом запуске (тест)", p) {
+                save_state(&self.state);
+            }
+            if Self::toggle_switch(ui, &mut self.state.turn_flow_pin, "Умная привязка потоков TURN (тест)", p) {
                 save_state(&self.state);
             }
             if Self::toggle_switch(ui, &mut self.state.active_config.insecure_tls, "Игнорировать TLS-ошибки", p) {

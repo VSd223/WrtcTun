@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -28,8 +29,8 @@ type BoshTurnService struct {
 }
 
 var (
-	reConfigDomain = regexp.MustCompile(`(?m)domain\s*:\s*['"]([^'"]+)['"]`)
-	reConfigAnon   = regexp.MustCompile(`(?m)anonymousdomain\s*:\s*['"]([^'"]+)['"]`)
+	reConfigDomain = regexp.MustCompile(`(?m)domain\s*[:=]\s*['"]([^'"]+)['"]`)
+	reConfigAnon   = regexp.MustCompile(`(?m)anonymousdomain\s*[:=]\s*['"]([^'"]+)['"]`)
 	reConfigBosh   = regexp.MustCompile(`(?m)bosh\s*:\s*['"]([^'"]+)['"]`)
 )
 
@@ -80,6 +81,9 @@ func FetchBoshTurnServers(ctx context.Context, domain, room string, cfg config.W
 	if strings.HasPrefix(boshPath, "//") {
 		boshPath = "https:" + boshPath
 	}
+	if !strings.Contains(strings.ToLower(boshPath), "http-bind") {
+		boshPath = "/http-bind"
+	}
 	boshURL := boshPath
 	if !strings.HasPrefix(boshURL, "http") {
 		if !strings.HasPrefix(boshURL, "/") {
@@ -118,22 +122,39 @@ func FetchBoshTurnServers(ctx context.Context, domain, room string, cfg config.W
 		return b, nil
 	}
 
-	// 1. Open BOSH session on anonymousdomain
-	initXML := fmt.Sprintf(
-		`<body content='text/xml; charset=utf-8' hold='1' rid='%d' to='%s' ver='1.6' wait='15' ack='1' xml:lang='en' xmlns='http://jabber.org/protocol/httpbind' xmlns:xmpp='urn:xmpp:xbosh' xmpp:version='1.0'/>`,
-		rid, anonDom,
-	)
-	raw1, err := postBosh(initXML)
+	// 1. Open BOSH session on anonymousdomain (fallback to mainDom if guest.* is rejected)
+	openBosh := func(toDom string) (string, error) {
+		initXML := fmt.Sprintf(
+			`<body content='text/xml; charset=utf-8' hold='1' rid='%d' to='%s' ver='1.6' wait='15' ack='1' xml:lang='en' xmlns='http://jabber.org/protocol/httpbind' xmlns:xmpp='urn:xmpp:xbosh' xmpp:version='1.0'/>`,
+			rid, toDom,
+		)
+		raw1, err := postBosh(initXML)
+		if err != nil {
+			return "", fmt.Errorf("bosh init: %w", err)
+		}
+		var body1 struct {
+			SID string `xml:"sid,attr"`
+		}
+		if err := xml.Unmarshal(raw1, &body1); err != nil || body1.SID == "" {
+			return "", fmt.Errorf("bosh init: missing sid")
+		}
+		return body1.SID, nil
+	}
+	var sid string
+	for _, cand := range []string{anonDom, mainDom, "guest.meet.jitsi", "meet.jitsi"} {
+		if cand == "" {
+			continue
+		}
+		rid++
+		sid, err = openBosh(cand)
+		if err == nil {
+			anonDom = cand
+			break
+		}
+	}
 	if err != nil {
-		return nil, fmt.Errorf("bosh init: %w", err)
+		return nil, err
 	}
-	var body1 struct {
-		SID string `xml:"sid,attr"`
-	}
-	if err := xml.Unmarshal(raw1, &body1); err != nil || body1.SID == "" {
-		return nil, fmt.Errorf("bosh init: missing sid")
-	}
-	sid := body1.SID
 
 	// 2. SASL ANONYMOUS
 	rid++
@@ -204,8 +225,12 @@ func FetchBoshTurnServers(ctx context.Context, domain, room string, cfg config.W
 	}
 
 	var out []BoshTurnService
+	isPrivateHost := func(h string) bool {
+		ip := net.ParseIP(strings.TrimSpace(h))
+		return ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast())
+	}
 	for _, it := range parsed.IQ.Services.Items {
-		if it.Host == "" || it.Username == "" {
+		if it.Host == "" || it.Username == "" || isPrivateHost(it.Host) {
 			continue
 		}
 		port, _ := strconv.Atoi(it.Port)

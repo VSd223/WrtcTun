@@ -140,11 +140,49 @@ type SharedTunMux struct {
 	once     sync.Once
 	doneCh   chan struct{}
 
+	flowPin atomic.Bool
+
 	rrMu         sync.Mutex
 	rrIndex      int
 	rrCount      int
 	lastPktMS    int64
 	chunkStartMS int64
+}
+
+func (m *SharedTunMux) SetFlowPin(enabled bool) {
+	m.flowPin.Store(enabled)
+}
+
+func flowWorkerHash(pkt []byte) uint32 {
+	n := len(pkt)
+	if n < 20 {
+		return 0
+	}
+	var h uint32 = 2166136261
+	mix := func(b []byte) {
+		for _, c := range b {
+			h ^= uint32(c)
+			h *= 16777619
+		}
+	}
+	switch pkt[0] >> 4 {
+	case 4:
+		ihl := int(pkt[0]&0x0f) * 4
+		mix([]byte{pkt[9]})
+		mix(pkt[12:20])
+		if (pkt[9] == 6 || pkt[9] == 17) && ihl >= 20 && n >= ihl+4 {
+			mix(pkt[ihl : ihl+4])
+		}
+	case 6:
+		if n >= 40 {
+			mix([]byte{pkt[6]})
+			mix(pkt[8:40])
+			if (pkt[6] == 6 || pkt[6] == 17) && n >= 44 {
+				mix(pkt[40:44])
+			}
+		}
+	}
+	return h
 }
 
 func NewSharedTunMux(base TunIO, numWorkers int) *SharedTunMux {
@@ -229,6 +267,39 @@ func (m *SharedTunMux) readLoop() {
 
 		nowMS := time.Now().UnixMilli()
 		m.rrMu.Lock()
+		if m.flowPin.Load() && nQ > 1 {
+			idx := int(flowWorkerHash(pkt) % uint32(nQ))
+			m.rrMu.Unlock()
+			isPrio := isPriorityPacket(pkt)
+			sent := false
+			for attempt := 0; attempt < nQ; attempt++ {
+				w := (idx + attempt) % nQ
+				if !m.active[w].Load() {
+					continue
+				}
+				if isPrio {
+					select {
+					case m.prios[w] <- pkt:
+						sent = true
+					default:
+					}
+				}
+				if !sent {
+					select {
+					case m.queues[w] <- pkt:
+						sent = true
+					default:
+					}
+				}
+				if sent {
+					break
+				}
+			}
+			if !sent {
+				putTunBuf(pkt)
+			}
+			continue
+		}
 		if isPriorityPacket(pkt) {
 			idx := m.rrIndex % nQ
 			m.rrIndex = (m.rrIndex + 1) % nQ

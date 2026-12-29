@@ -587,7 +587,7 @@ fun TunnelTab(
             }
 
             val hasDion = cfg.roomUrl.contains("dion.vc", ignoreCase = true)
-            val hasPostgres = cfg.roomUrl.contains("postgrespro.ru", ignoreCase = true)
+            val hasPostgres = TunnelManager.isJitsiTurnUrl(cfg.roomUrl)
             val hasKtalk = cfg.roomUrl.contains("ktalk.ru", ignoreCase = true)
             LaunchedEffect(cfg.roomUrl) {
                 val autoMode = TunnelManager.resolveModeForRoom(cfg.roomUrl, cfg.wrtcMode)
@@ -624,13 +624,13 @@ fun TunnelTab(
                         selected = selected,
                         onClick = {
                             if (m == "turn_postgres") {
-                                val pgRoom = if (cfg.roomUrl.contains("postgrespro.ru", ignoreCase = true)) {
+                                val pgRoom = if (TunnelManager.isJitsiTurnUrl(cfg.roomUrl)) {
                                     cfg.roomUrl
                                 } else {
-                                    "wrtc://jitsi.postgrespro.ru/wt${(1000..9999).random()}"
+                                    TunnelManager.generateJitsiTurnPack(cfg.workers)
                                 }
                                 onChangeCfg(cfg.copy(wrtcMode = "turn_postgres", roomUrl = pgRoom))
-                                showAppNotice("Выбран TURN: Jitsi (Москва)")
+                                showAppNotice("Выбран TURN: Jitsi (10 серверов)")
                             } else {
                                 onChangeCfg(cfg.copy(wrtcMode = m))
                             }

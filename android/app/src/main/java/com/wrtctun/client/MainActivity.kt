@@ -395,7 +395,7 @@ fun WrtcTunApp(importedCfgTrigger: Int = 0) {
                         }
 
                         if (srvCfg.serverMode == "all") {
-                            val sfuMode = if (cfg.wrtcMode == "turn_direct" || cfg.wrtcMode == "tcp_direct") "media_video" else cfg.wrtcMode
+                            val sfuMode = if (cfg.wrtcMode == "turn_direct" || cfg.wrtcMode == "turn_postgres") "media_video" else cfg.wrtcMode
                             val newEntries = mutableListOf<SavedProfileEntry>()
                             val idsToReplace = mutableSetOf("srv_$hostKey")
                             var primaryCfg: TunnelConfig? = null
@@ -495,7 +495,6 @@ fun WrtcTunApp(importedCfgTrigger: Int = 0) {
                         } else {
                             val isPesochnitsa = srvCfg.serverMode == "sfu" && pesochnitsaRooms.isNotEmpty()
                             val port = when {
-                                srvCfg.serverMode == "tcp_direct" -> "51822"
                                 srvCfg.serverMode == "turn_direct" -> "51821"
                                 srvCfg.serverMode == "turn_postgres" -> "51823"
                                 isPesochnitsa && ktalkRooms.isEmpty() -> "51823"
@@ -504,8 +503,7 @@ fun WrtcTunApp(importedCfgTrigger: Int = 0) {
                             val nextMode = when (srvCfg.serverMode) {
                                 "turn_direct" -> "turn_direct"
                                 "turn_postgres" -> "turn_postgres"
-                                "tcp_direct" -> "tcp_direct"
-                                else -> if (cfg.wrtcMode == "turn_direct" || cfg.wrtcMode == "turn_postgres" || cfg.wrtcMode == "tcp_direct") "media_video" else cfg.wrtcMode
+                                else -> if (cfg.wrtcMode == "turn_direct" || cfg.wrtcMode == "turn_postgres") "media_video" else cfg.wrtcMode
                             }
                             val newEntries = mutableListOf<SavedProfileEntry>()
                             val idsToReplace = mutableSetOf("srv_$hostKey")

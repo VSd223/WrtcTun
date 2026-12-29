@@ -229,14 +229,74 @@ impl CoreRunner {
     }
 
     pub fn start(&self, cfg: &TunnelConfig) {
-        self.start_inner(cfg, false);
+        self.start_inner(cfg, false, false, false);
+    }
+
+    pub fn start_with_opts(&self, cfg: &TunnelConfig, auto_new_room: bool, turn_flow_pin: bool) {
+        self.start_inner(cfg, false, auto_new_room, turn_flow_pin);
     }
 
     pub fn start_healed(&self, cfg: &TunnelConfig) {
-        self.start_inner(cfg, true);
+        self.start_inner(cfg, true, false, false);
     }
 
-    fn start_inner(&self, cfg: &TunnelConfig, already_healed: bool) {
+    fn start_inner(&self, cfg: &TunnelConfig, already_healed: bool, auto_new_room: bool, turn_flow_pin: bool) {
+        if auto_new_room && !already_healed {
+            let port_str = cfg.server_udp.trim().rsplit(':').next().unwrap_or("");
+            let port_mode = match port_str {
+                "51821" => "turn_direct",
+                "51823" => "turn_postgres",
+                "51820" => if cfg.wrtc_mode == "turn_direct" || cfg.wrtc_mode == "turn_postgres" { "media_video" } else { cfg.wrtc_mode.as_str() },
+                _ => cfg.wrtc_mode.as_str(),
+            };
+            if port_mode == "turn_postgres" {
+                let hosts = ["jitsi.postgrespro.ru", "meet.pesochnitsa.net", "jitsi.4lapy.ru", "jitsi.crpt.ru", "meetings.iitrust.ru", "jitsi.ntv.ru", "jitsi.bcs.ru", "meet.adengi.tech", "conf2.boomstream.com", "meet.fst.sh"];
+                let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(123456);
+                let cnt = (cfg.workers as usize).clamp(2, 6);
+                let start_i = (ms as usize) % hosts.len();
+                let mut rooms = Vec::with_capacity(cnt);
+                for k in 0..cnt {
+                    let h = hosts[(start_i + k) % hosts.len()];
+                    let code = ((ms + (k as u128) * 7919) % 900000) + 100000;
+                    rooms.push(format!("wrtc://{h}/wt{code}"));
+                }
+                let mut next_cfg = cfg.clone();
+                next_cfg.wrtc_mode = "turn_postgres".into();
+                next_cfg.room_url = rooms.join(",");
+                self.start_inner(&next_cfg, true, false, turn_flow_pin);
+                return;
+            } else if port_mode == "turn_direct" {
+                if let Some(bin) = Self::find_core_binary() {
+                    let target_cnt = if cfg.workers >= 6 { 3 } else { 1 };
+                    let mut c = Command::new(&bin);
+                    c.args(["-mode", "discover-dion", "-profile", cfg.profile.trim(), "-insecure-tls"]);
+                    #[cfg(windows)]
+                    c.creation_flags(CREATE_NO_WINDOW);
+                    if let Ok(out) = c.output() {
+                        let txt = String::from_utf8_lossy(&out.stdout);
+                        let mut picked = Vec::new();
+                        for line in txt.lines() {
+                            if let Some(rest) = line.strip_prefix("FOUND|dion.vc|") {
+                                if let Some(u) = rest.split('|').next() {
+                                    let u = u.trim();
+                                    if u.starts_with("http") && !picked.iter().any(|x| x == u) {
+                                        picked.push(u.to_string());
+                                        if picked.len() >= target_cnt { break; }
+                                    }
+                                }
+                            }
+                        }
+                        if !picked.is_empty() {
+                            let mut next_cfg = cfg.clone();
+                            next_cfg.wrtc_mode = "turn_direct".into();
+                            next_cfg.room_url = picked.join(",");
+                            self.start_inner(&next_cfg, true, false, turn_flow_pin);
+                            return;
+                        }
+                    }
+                }
+            }
+        }
         self.stop();
         if cfg.room_url.trim().is_empty() && cfg.wrtc_mode.trim() != "tcp_direct" {
             if let Ok(mut t) = self.telemetry.lock() {
@@ -270,6 +330,9 @@ impl CoreRunner {
             "-turn-proto", cfg.turn_proto.trim(),
             "-device-id", &dev_id,
         ]);
+        if !cfg.device_pass.trim().is_empty() {
+            cmd.args(["-device-pass", cfg.device_pass.trim()]);
+        }
         if !cfg.room_url.trim().is_empty() {
             cmd.args(["-room", cfg.room_url.trim()]);
         }
@@ -292,6 +355,9 @@ impl CoreRunner {
         }
         if !cfg.turn_balance {
             cmd.arg("-turn-balance=false");
+        }
+        if turn_flow_pin {
+            cmd.arg("-turn-flow-pin=true");
         }
         if cfg.desktop_mode == DesktopMode::Proxy {
             cmd.args(["-socks-listen", cfg.socks_addr.trim()]);

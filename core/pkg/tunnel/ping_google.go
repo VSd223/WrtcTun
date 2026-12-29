@@ -793,8 +793,8 @@ func ProbePingGoogle(
 	switch mode {
 	case "turn_direct", "turn_postgres":
 		effRoom := roomURL
-		if mode == "turn_postgres" && !strings.Contains(strings.ToLower(effRoom), "postgrespro.ru") {
-			effRoom = "wrtc://jitsi.postgrespro.ru/wrtctun"
+		if mode == "turn_postgres" && !IsJitsiBoshTurnDomain(effRoom) {
+			effRoom = "wrtc://jitsi.postgrespro.ru/wrtctun,wrtc://meet.pesochnitsa.net/wrtctun,wrtc://jitsi.4lapy.ru/wrtctun,wrtc://jitsi.crpt.ru/wrtctun"
 		}
 		runErr = RunTurnDirectClient(pCtx, effRoom, password, serverUDP, deviceID+"-ping", "auto", 1, cfg, func(ip, dns string, mtu int) (TunIO, error) {
 			return openMemTun(ip)

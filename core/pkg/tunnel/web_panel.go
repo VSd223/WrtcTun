@@ -30,7 +30,7 @@ import (
 )
 
 // ServerVersion is the current wrtctun-server version (can be overridden via -ldflags).
-var ServerVersion = "1.1.8"
+var ServerVersion = "1.1.9"
 
 const autoUpdateFlagPath = "/etc/wrtctun/autoupdate"
 
@@ -187,10 +187,12 @@ func generateRoomsForMode(parentCtx context.Context, modeOrProv string, count in
 	var rooms []string
 	var roomsMu sync.Mutex
 	if prov == "jitsi" {
+		jitsiHosts := []string{"jitsi.postgrespro.ru", "meet.pesochnitsa.net", "jitsi.4lapy.ru", "jitsi.crpt.ru", "meetings.iitrust.ru", "jitsi.ntv.ru", "jitsi.bcs.ru", "meet.adengi.tech", "conf2.boomstream.com", "meet.fst.sh"}
 		for i := 0; i < count; i++ {
 			var rb [4]byte
 			_, _ = rand.Read(rb[:])
-			rooms = append(rooms, "wrtc://jitsi.postgrespro.ru/wt-"+hex.EncodeToString(rb[:]))
+			host := jitsiHosts[i%len(jitsiHosts)]
+			rooms = append(rooms, "wrtc://"+host+"/wt-"+hex.EncodeToString(rb[:]))
 		}
 	} else if prov == "dion" {
 		providers.DiscoverDionRooms(gCtx, nil, cfg, func(roomURL string, turnCount int, ms int64) {
@@ -777,10 +779,12 @@ func StartWebPanel(ctx context.Context, listenAddr, panelUser, panelPass, panelP
 		var rooms []string
 		var roomsMu sync.Mutex
 		if strings.EqualFold(req.Provider, "jitsi") {
+			jitsiHosts := []string{"jitsi.postgrespro.ru", "meet.pesochnitsa.net", "jitsi.4lapy.ru", "jitsi.crpt.ru", "meetings.iitrust.ru", "jitsi.ntv.ru", "jitsi.bcs.ru", "meet.adengi.tech", "conf2.boomstream.com", "meet.fst.sh"}
 			for i := 0; i < req.Count; i++ {
 				var rb [4]byte
 				_, _ = rand.Read(rb[:])
-				rooms = append(rooms, "wrtc://jitsi.postgrespro.ru/wt-"+hex.EncodeToString(rb[:]))
+				host := jitsiHosts[i%len(jitsiHosts)]
+				rooms = append(rooms, "wrtc://"+host+"/wt-"+hex.EncodeToString(rb[:]))
 			}
 		} else if strings.EqualFold(req.Provider, "dion") {
 			providers.DiscoverDionRooms(gCtx, nil, cfg, func(roomURL string, turnCount int, ms int64) {

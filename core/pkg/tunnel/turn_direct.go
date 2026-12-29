@@ -642,6 +642,28 @@ func dionIceToXmpp(svrs []providers.DionIceServer) []xmpp.IceServer {
 	return out
 }
 
+// IsJitsiBoshTurnDomain reports whether a domain uses anonymous XMPP BOSH extdisco:2 TURN.
+func IsJitsiBoshTurnDomain(domain string) bool {
+	low := strings.ToLower(strings.TrimSpace(domain))
+	for _, d := range []string{
+		"postgrespro.ru",
+		"pesochnitsa.net",
+		"boomstream.com",
+		"4lapy.ru",
+		"bcs.ru",
+		"crpt.ru",
+		"ntv.ru",
+		"adengi.tech",
+		"fst.sh",
+		"iitrust.ru",
+	} {
+		if strings.Contains(low, d) {
+			return true
+		}
+	}
+	return false
+}
+
 func boshTurnToXmpp(svrs []providers.BoshTurnService) []xmpp.IceServer {
 	out := make([]xmpp.IceServer, 0, len(svrs))
 	for _, s := range svrs {
@@ -684,7 +706,7 @@ func fetchTurnServers(ctx context.Context, roomURL string, cfg config.WrtcConfig
 		}
 		return udpTurns, tcpTurns, target.Domain, nil
 	}
-	if strings.Contains(strings.ToLower(target.Domain), "postgrespro.ru") {
+	if IsJitsiBoshTurnDomain(target.Domain) {
 		boshSvrs, bErr := providers.FetchBoshTurnServers(ctx, target.Domain, target.RoomName, cfg)
 		if bErr != nil {
 			return nil, nil, "", bErr
@@ -1465,6 +1487,7 @@ func RunTurnDirectClient(
 	defer tunDev.Close()
 
 	mux := NewSharedTunMux(tunDev, numWorkers)
+	mux.SetFlowPin(cfg.TurnFlowPin)
 	defer mux.Close()
 	go func() {
 		<-ctx.Done()

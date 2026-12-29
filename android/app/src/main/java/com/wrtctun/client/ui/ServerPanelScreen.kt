@@ -279,49 +279,83 @@ fun ServerPanelScreen(
                         DonutKpiBox("ОНЛАЙН", if (maxTot > 0) "$onl / $maxTot" else "$onl", "Активно / Всего", onlPct, Amber, Modifier.weight(1f))
                     }
 
-                    // Live Area Chart (CPU & RAM)
+                    // Live Grafana-Style Area Chart (CPU & RAM)
                     AppSectionCard(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("График нагрузки (Live)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
-                            Text("CPU • RAM", fontSize = 10.5.sp, color = TextMuted)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("CPU & Память RAM (%)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("● CPU ${String.format("%.0f", cpuHist.lastOrNull() ?: 0f)}%", fontSize = 10.5.sp, color = Cyan, fontWeight = FontWeight.SemiBold)
+                                Text("● RAM ${String.format("%.0f", ramHist.lastOrNull() ?: 0f)}%", fontSize = 10.5.sp, color = Color(0xFFA855F7), fontWeight = FontWeight.SemiBold)
+                            }
                         }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(136.dp)
+                                .height(152.dp)
                                 .background(Color(0xFF0B0F17), RoundedCornerShape(12.dp))
-                                .padding(8.dp),
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
                         ) {
                             Canvas(modifier = Modifier.fillMaxSize()) {
-                                val w = size.width
+                                val padL = 28.dp.toPx()
+                                val w = (size.width - padL).coerceAtLeast(20f)
                                 val h = size.height
-                                for (g in 1..3) {
-                                    val y = h * g / 4f
-                                    drawLine(Color(0xFF1E293B), Offset(0f, y), Offset(w, y), strokeWidth = 1f)
+                                val dash = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
+                                for (g in 0..2) {
+                                    val y = h * g / 2f
+                                    drawLine(Color(0xFF1E293B), Offset(padL, y), Offset(padL + w, y), strokeWidth = 1.2f, pathEffect = dash)
                                 }
-                                fun drawArea(vals: List<Float>, col: Color) {
+                                for (v in 1..3) {
+                                    val x = padL + w * v / 4f
+                                    drawLine(Color(0xFF151C2C), Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
+                                }
+                                fun drawSmoothArea(vals: List<Float>, col: Color) {
                                     if (vals.size < 2) return
-                                    val linePath = Path()
-                                    val fillPath = Path()
-                                    vals.forEachIndexed { idx, v ->
-                                        val x = (idx.toFloat() / (vals.size - 1).coerceAtLeast(1)) * w
-                                        val y = h - (v / 100f).coerceIn(0f, 1f) * h
-                                        if (idx == 0) {
-                                            linePath.moveTo(x, y)
-                                            fillPath.moveTo(x, h)
-                                            fillPath.lineTo(x, y)
-                                        } else {
-                                            linePath.lineTo(x, y)
-                                            fillPath.lineTo(x, y)
+                                    val pts = vals.mapIndexed { idx, v ->
+                                        Offset(
+                                            padL + (idx.toFloat() / (vals.size - 1).coerceAtLeast(1)) * w,
+                                            h - (v / 100f).coerceIn(0f, 1f) * h,
+                                        )
+                                    }
+                                    val linePath = Path().apply {
+                                        moveTo(pts[0].x, pts[0].y)
+                                        for (i in 0 until pts.size - 1) {
+                                            val p0 = pts[(i - 1).coerceAtLeast(0)]
+                                            val p1 = pts[i]
+                                            val p2 = pts[i + 1]
+                                            val p3 = pts[(i + 2).coerceAtMost(pts.size - 1)]
+                                            cubicTo(
+                                                p1.x + (p2.x - p0.x) / 6f,
+                                                p1.y + (p2.y - p0.y) / 6f,
+                                                p2.x - (p3.x - p1.x) / 6f,
+                                                p2.y - (p3.y - p1.y) / 6f,
+                                                p2.x,
+                                                p2.y,
+                                            )
                                         }
                                     }
-                                    fillPath.lineTo(w, h)
-                                    fillPath.close()
-                                    drawPath(fillPath, Brush.verticalGradient(listOf(col.copy(alpha = 0.28f), Color.Transparent)))
+                                    val fillPath = Path().apply {
+                                        addPath(linePath)
+                                        lineTo(pts.last().x, h)
+                                        lineTo(pts.first().x, h)
+                                        close()
+                                    }
+                                    drawPath(fillPath, Brush.verticalGradient(listOf(col.copy(alpha = 0.30f), Color.Transparent)))
                                     drawPath(linePath, col, style = Stroke(width = 4.5f, cap = StrokeCap.Round))
+                                    val last = pts.last()
+                                    drawCircle(col.copy(alpha = 0.28f), radius = 11f, center = last)
+                                    drawCircle(Color.White, radius = 5f, center = last)
+                                    drawCircle(col, radius = 5f, center = last, style = Stroke(width = 3f))
                                 }
-                                drawArea(ramHist, Color(0xFF8B5CF6))
-                                drawArea(cpuHist, Cyan)
+                                drawSmoothArea(ramHist, Color(0xFFA855F7))
+                                drawSmoothArea(cpuHist, Cyan)
+                            }
+                            Column(
+                                modifier = Modifier.height(132.dp),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("100%", fontSize = 9.sp, color = TextMuted, fontFamily = FontFamily.Monospace)
+                                Text("50%", fontSize = 9.sp, color = TextMuted, fontFamily = FontFamily.Monospace)
+                                Text("0%", fontSize = 9.sp, color = TextMuted, fontFamily = FontFamily.Monospace)
                             }
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

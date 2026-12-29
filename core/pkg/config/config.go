@@ -58,6 +58,7 @@ type WrtcConfig struct {
 	InsecureTLS           bool
 	TurnProto             string // auto | mixed | both | tcp | udp
 	TurnBalance           bool
+	TurnFlowPin           bool
 	DevicePass            string   // distribute workers evenly across all TURN hosts
 
 	// MTU, VP8 micro-batching & EDT micro-pacer

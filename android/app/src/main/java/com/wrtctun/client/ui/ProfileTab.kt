@@ -777,7 +777,7 @@ fun ProfileTab(
                     )
 
                     val editHasDion = curEdit.config.roomUrl.contains("dion.vc", ignoreCase = true)
-                    val editHasPostgres = curEdit.config.roomUrl.contains("postgrespro.ru", ignoreCase = true)
+                    val editHasPostgres = TunnelManager.isJitsiTurnUrl(curEdit.config.roomUrl)
                     val editHasKtalk = curEdit.config.roomUrl.contains("ktalk.ru", ignoreCase = true)
                     val editKtalkModes = listOf(
                         "media_video" to "Видео",
@@ -823,11 +823,10 @@ fun ProfileTab(
                                                 editingEntry = editingEntry?.let { it.copy(config = it.config.copy(roomUrl = merged, wrtcMode = "turn_direct")) }
                                             }
                                         }
-                                    } else if (m == "turn_postgres" && !curUrl.contains("postgrespro.ru", ignoreCase = true)) {
-                                        val rnd = (100000..999999).random()
-                                        val pgUrl = "wrtc://jitsi.postgrespro.ru/room$rnd"
+                                    } else if (m == "turn_postgres" && !TunnelManager.isJitsiTurnUrl(curUrl)) {
+                                        val pgUrl = TunnelManager.generateJitsiTurnPack(curEdit.config.workers)
                                         editingEntry = curEdit.copy(config = curEdit.config.copy(roomUrl = pgUrl, wrtcMode = "turn_postgres"))
-                                    } else if (m != "turn_direct" && m != "turn_postgres" && (curUrl.isBlank() || curUrl.contains("dion.vc", ignoreCase = true) || curUrl.contains("postgrespro.ru", ignoreCase = true))) {
+                                    } else if (m != "turn_direct" && m != "turn_postgres" && (curUrl.isBlank() || curUrl.contains("dion.vc", ignoreCase = true) || TunnelManager.isJitsiTurnUrl(curUrl))) {
                                         TunnelManager.generateKtalkRoom(context, curEdit.config.copy(roomUrl = "wrtc://n4h2vol5.ktalk.ru/")) { newRoom ->
                                             editingEntry = editingEntry?.let { it.copy(config = it.config.copy(roomUrl = newRoom, wrtcMode = m)) }
                                         }

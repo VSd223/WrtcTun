@@ -12,16 +12,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.KeyStore
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-import javax.net.ssl.HttpsURLConnection
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -74,6 +68,7 @@ data class TunnelConfig(
     val turnBalance: Boolean = true,
     val showTestFeatures: Boolean = false,
     val adBlockEnabled: Boolean = false,
+    val autoNewRoomOnStart: Boolean = false,
     val devicePass: String = "",
 )
 
@@ -217,6 +212,7 @@ object TunnelManager {
             turnBalance = sp.getBoolean("turnBalance", true),
             showTestFeatures = sp.getBoolean("showTestFeatures", false),
             adBlockEnabled = sp.getBoolean("adBlockEnabled", false),
+            autoNewRoomOnStart = sp.getBoolean("autoNewRoomOnStart", false),
         )
     }
 
@@ -245,6 +241,7 @@ object TunnelManager {
             .putBoolean("turnBalance", cfg.turnBalance)
             .putBoolean("showTestFeatures", cfg.showTestFeatures)
             .putBoolean("adBlockEnabled", cfg.adBlockEnabled)
+            .putBoolean("autoNewRoomOnStart", cfg.autoNewRoomOnStart)
             .apply()
     }
 
@@ -470,22 +467,16 @@ object TunnelManager {
     )
 
     private fun panelRequest(panelUrl: String, panelPass: String, path: String, method: String = "GET", body: String? = null): JSONObject {
-        val base = panelUrl.trim().trimEnd('/')
+        val rawBase = panelUrl.trim().trimEnd('/')
+        val base = if (rawBase.startsWith("http://", ignoreCase = true) || rawBase.startsWith("https://", ignoreCase = true)) {
+            rawBase
+        } else {
+            "http://$rawBase"
+        }
         val sep = if (path.contains("?")) "&" else "?"
         val tok = URLEncoder.encode(panelPass, "UTF-8")
         val fullUrl = "$base/$path${sep}token=$tok"
         val conn = URL(fullUrl).openConnection() as HttpURLConnection
-        if (conn is HttpsURLConnection) {
-            val tm = arrayOf<TrustManager>(object : X509TrustManager {
-                override fun checkClientTrusted(c: Array<X509Certificate>, a: String) {}
-                override fun checkServerTrusted(c: Array<X509Certificate>, a: String) {}
-                override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-            })
-            val sc = SSLContext.getInstance("TLS")
-            sc.init(null, tm, SecureRandom())
-            conn.sslSocketFactory = sc.socketFactory
-            conn.setHostnameVerifier { _, _ -> true }
-        }
         conn.connectTimeout = 7000
         conn.readTimeout = 9000
         conn.requestMethod = method
@@ -889,9 +880,39 @@ object TunnelManager {
         _state.update { it.copy(profilesVersion = it.profilesVersion + 1L) }
     }
 
+    val jitsiTurnHosts = listOf(
+        "jitsi.postgrespro.ru",
+        "meet.pesochnitsa.net",
+        "jitsi.4lapy.ru",
+        "jitsi.crpt.ru",
+        "meetings.iitrust.ru",
+        "jitsi.ntv.ru",
+        "jitsi.bcs.ru",
+        "meet.adengi.tech",
+        "conf2.boomstream.com",
+        "meet.fst.sh",
+    )
+
+    fun isJitsiTurnUrl(url: String): Boolean {
+        val low = url.lowercase()
+        return listOf(
+            "postgrespro.ru", "pesochnitsa.net", "boomstream.com", "4lapy.ru",
+            "bcs.ru", "crpt.ru", "ntv.ru", "adengi.tech", "fst.sh", "iitrust.ru",
+        ).any { low.contains(it) }
+    }
+
+    fun generateJitsiTurnPack(workers: Int = 4): String {
+        val count = workers.coerceIn(2, 6)
+        val picked = jitsiTurnHosts.shuffled().take(count)
+        return picked.joinToString(",") { host ->
+            val rnd = (100000..999999).random()
+            "wrtc://$host/wt$rnd"
+        }
+    }
+
     fun resolveModeForRoom(roomUrl: String, requestedMode: String): String {
         val base = if (requestedMode == "turn_vk") "turn_direct" else requestedMode
-        if (base == "turn_postgres" || roomUrl.contains("postgrespro.ru", ignoreCase = true)) {
+        if (base == "turn_postgres" || isJitsiTurnUrl(roomUrl)) {
             return "turn_postgres"
         }
         val hasDion = roomUrl.contains("dion.vc", ignoreCase = true)
@@ -1082,7 +1103,7 @@ object TunnelManager {
                 if (manageState) _state.update { it.copy(pingRunning = false) }
                 return@withContext null
             }
-            val defaultPort = if (cfg.wrtcMode == "tcp_direct") "51822" else "51821"
+            val defaultPort = if (cfg.wrtcMode == "turn_postgres") "51823" else "51821"
             val udp = cfg.serverUdp.trim().ifBlank {
                 if (fallbackHost.isNotBlank()) "${fallbackHost.trim()}:$defaultPort" else ""
             }
@@ -1144,7 +1165,6 @@ object TunnelManager {
     fun buildShareConfigUri(cfg: ServerDeployConfig): String {
         val host = cfg.sshHost.trim()
         val port = when {
-            cfg.serverMode == "tcp_direct" -> "51822"
             cfg.serverMode == "turn_direct" -> "51821"
             cfg.roomUrl.contains("meet.pesochnitsa.net", ignoreCase = true) && !cfg.roomUrl.contains("ktalk.ru", ignoreCase = true) -> "51823"
             else -> "51820"
@@ -1154,7 +1174,6 @@ object TunnelManager {
             password = cfg.tunnelPassword,
             wrtcMode = when (cfg.serverMode) {
                 "turn_direct" -> "turn_direct"
-                "tcp_direct" -> "tcp_direct"
                 else -> "media_video"
             },
             profile = cfg.profile,
@@ -2115,19 +2134,42 @@ object TunnelManager {
         return updated
     }
 
-    fun start(context: Context, cfg: TunnelConfig) {
-        startInternal(context, cfg, isAutoHealRetry = false)
+    fun isAutoNewRoomOnStart(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("autoNewRoomOnStart", false)
+
+    fun setAutoNewRoomOnStart(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("autoNewRoomOnStart", enabled)
+            .apply()
     }
 
-    private fun startInternal(context: Context, cfg: TunnelConfig, isAutoHealRetry: Boolean) {
-        if (!isAutoHealRetry && (_state.value.status == TunnelStatus.CONNECTING || _state.value.status == TunnelStatus.CONNECTED)) {
+    fun isTurnFlowPin(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("turnFlowPin", false)
+
+    fun setTurnFlowPin(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("turnFlowPin", enabled)
+            .apply()
+    }
+
+    fun start(context: Context, cfg: TunnelConfig) {
+        startInternal(context, cfg, isAutoHealRetry = false, freshRoomPrepared = false)
+    }
+
+    private fun startInternal(
+        context: Context,
+        cfg: TunnelConfig,
+        isAutoHealRetry: Boolean,
+        freshRoomPrepared: Boolean = false,
+    ) {
+        if (!isAutoHealRetry && !freshRoomPrepared && (_state.value.status == TunnelStatus.CONNECTING || _state.value.status == TunnelStatus.CONNECTED)) {
             return
         }
         if (_state.value.pingRunning) {
             addLog("[TUNNEL] Идёт пинг-проверка — дождитесь окончания или прервите пинг перед подключением")
             return
         }
-        if (!isAutoHealRetry) {
+        if (!isAutoHealRetry && !freshRoomPrepared) {
             val elapsedSinceStop = System.currentTimeMillis() - lastStopTimeMs
             if (lastStopTimeMs > 0L && elapsedSinceStop < 5000L) {
                 val rem = ((5000L - elapsedSinceStop + 999L) / 1000L).toInt().coerceAtLeast(1)
@@ -2136,6 +2178,71 @@ object TunnelManager {
             }
             autoHealAttemptedInSession = false
         }
+        if (isAutoNewRoomOnStart(context) && !isAutoHealRetry && !freshRoomPrepared) {
+            val bin = File(context.applicationInfo.nativeLibraryDir, "libclient.so")
+            val portStr = cfg.serverUdp.trim().substringAfterLast(':', "")
+            val portMode = when (portStr) {
+                "51821" -> "turn_direct"
+                "51823" -> "turn_postgres"
+                "51820" -> if (cfg.wrtcMode == "turn_direct" || cfg.wrtcMode == "turn_postgres") "media_video" else cfg.wrtcMode
+                else -> resolveModeForRoom(cfg.roomUrl, cfg.wrtcMode)
+            }
+            if (portMode != "turn_direct" && portMode != "turn_postgres") {
+                // Порт :51820 (SFU / Kontur.Talk) использует ссылку из профиля вручную
+                startInternal(context, cfg.copy(wrtcMode = portMode), isAutoHealRetry = false, freshRoomPrepared = true)
+                return
+            }
+            _state.update {
+                it.copy(
+                    status = TunnelStatus.CONNECTING,
+                    statusText = "Подбор нового звонка...",
+                    stepLabel = "Определение по порту :${portStr.ifBlank { "auto" }}",
+                )
+            }
+            scope.launch {
+                val newRoom: String? = when (portMode) {
+                    "turn_direct" -> {
+                        val targetCount = if (cfg.workers >= 6) 3 else 1
+                        val pickedList = linkedSetOf<String>()
+                        if (bin.exists()) {
+                            runCatching {
+                                val p = ProcessBuilder(
+                                    listOf(bin.absolutePath, "-mode", "discover-dion", "-profile", cfg.profile, "-insecure-tls")
+                                ).redirectErrorStream(true).start()
+                                val reader = BufferedReader(InputStreamReader(p.inputStream))
+                                var l: String?
+                                while (reader.readLine().also { l = it } != null) {
+                                    val s = l ?: continue
+                                    if (s.startsWith("FOUND|dion.vc|")) {
+                                        val u = s.split('|', limit = 4).getOrElse(2) { "" }.trim()
+                                        if (u.startsWith("http")) {
+                                            pickedList.add(u)
+                                            if (pickedList.size >= targetCount) {
+                                                runCatching { p.destroyForcibly() }
+                                                break
+                                            }
+                                        }
+                                    }
+                                }
+                                p.waitFor()
+                            }
+                        }
+                        if (pickedList.isNotEmpty()) pickedList.joinToString(",") else null
+                    }
+                    "turn_postgres" -> generateJitsiTurnPack(cfg.workers)
+                    else -> null
+                }
+                val nextCfg = if (!newRoom.isNullOrBlank()) {
+                    addLog("[AUTO-ROOM] Порт :${portStr.ifBlank { "auto" }} ($portMode) -> новый звонок: $newRoom")
+                    replaceBrokenRoomWithNew(context, cfg.copy(wrtcMode = portMode), newRoom)
+                } else {
+                    addLog("[AUTO-ROOM] Не удалось подобрать новый звонок, используем текущий")
+                    cfg.copy(wrtcMode = portMode)
+                }
+                startInternal(context, nextCfg, isAutoHealRetry = false, freshRoomPrepared = true)
+            }
+            return
+        }
         activeConnectConfig = cfg
         saveConfig(context, cfg)
         val bin = File(context.applicationInfo.nativeLibraryDir, "libclient.so")
@@ -2143,17 +2250,9 @@ object TunnelManager {
             _state.update { it.copy(status = TunnelStatus.ERROR, statusText = "libclient.so не найден") }
             return
         }
-        val clientRooms = cfg.roomUrl.split(',', ';', '\n', '\r', ' ', '\t')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-        if (clientRooms.isNotEmpty() && clientRooms.all { it.contains("meet.pesochnitsa.net", ignoreCase = true) }) {
-            _state.update { it.copy(status = TunnelStatus.ERROR, statusText = "Pesochnitsa в разработке — подключение временно закрыто") }
-            return
-        }
-
         val activeOrRoom = cfg.activeRoom.trim().takeIf { it.isNotEmpty() } ?: cfg.roomUrl.trim()
         val effectiveWrtcMode = resolveModeForRoom(activeOrRoom, cfg.wrtcMode)
-        if (activeOrRoom.isBlank() && effectiveWrtcMode != "tcp_direct") {
+        if (activeOrRoom.isBlank()) {
             addLog("[ERR] Не указана ссылка звонка")
             _state.update {
                 it.copy(
@@ -2165,12 +2264,8 @@ object TunnelManager {
             return
         }
         var targetAddr = ""
-        if (effectiveWrtcMode == "turn_direct" || effectiveWrtcMode == "turn_postgres" || effectiveWrtcMode == "tcp_direct") {
-            val defaultPort = when (effectiveWrtcMode) {
-                "tcp_direct" -> "51822"
-                "turn_postgres" -> "51823"
-                else -> "51821"
-            }
+        if (effectiveWrtcMode == "turn_direct" || effectiveWrtcMode == "turn_postgres") {
+            val defaultPort = if (effectiveWrtcMode == "turn_postgres") "51823" else "51821"
             val srvHost = loadServerConfig(context).sshHost.trim()
             targetAddr = cfg.serverUdp.trim().ifBlank {
                 if (srvHost.isNotBlank()) "$srvHost:$defaultPort" else ""
@@ -2234,6 +2329,10 @@ object TunnelManager {
                 "-device-id", devId,
                 "-tun-fd-sock", TunFdBridge.goSockPath(sockName),
             )
+            if (cfg.devicePass.isNotBlank()) {
+                cmd.add("-device-pass")
+                cmd.add(cfg.devicePass)
+            }
             if (cfg.useTurn) {
                 cmd.add("-turn")
                 cmd.add("-turn-proto")
@@ -2245,15 +2344,18 @@ object TunnelManager {
             if (cfg.adBlockEnabled) {
                 cmd.add("-adblock")
             }
-            if (effectiveWrtcMode == "turn_direct" || effectiveWrtcMode == "turn_postgres" || effectiveWrtcMode == "tcp_direct") {
-                cmd.add(if (effectiveWrtcMode == "tcp_direct") "-server-tcp" else "-server-udp")
+            if (effectiveWrtcMode == "turn_direct" || effectiveWrtcMode == "turn_postgres") {
+                cmd.add("-server-udp")
                 cmd.add(targetAddr)
-                if ((effectiveWrtcMode == "turn_direct" || effectiveWrtcMode == "turn_postgres") && !cfg.useTurn) {
+                if (!cfg.useTurn) {
                     cmd.add("-turn-proto")
                     cmd.add(cfg.turnProto)
                 }
             }
             cmd.add("-turn-balance=${cfg.turnBalance}")
+            if (isTurnFlowPin(context)) {
+                cmd.add("-turn-flow-pin=true")
+            }
             addLog("[CORE] Starting libclient.so (${cfg.wrtcMode}, ${cfg.profile}, workers=${cfg.workers.coerceIn(1, 36)}, turn=${cfg.useTurn})")
 
             try {
@@ -2469,8 +2571,8 @@ object TunnelManager {
                                 }
                                 picked
                             }
-                            effectiveMode == "turn_postgres" || curCfg.roomUrl.contains("postgrespro.ru", ignoreCase = true) -> {
-                                "wrtc://jitsi.postgrespro.ru/room${(100000..999999).random()}"
+                            effectiveMode == "turn_postgres" || isJitsiTurnUrl(curCfg.roomUrl) -> {
+                                generateJitsiTurnPack(curCfg.workers)
                             }
                             else -> {
                                 val hex = (1..12).map { "0123456789abcdef".random() }.joinToString("")

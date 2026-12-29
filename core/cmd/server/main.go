@@ -23,14 +23,13 @@ func main() {
 
 	roomURL := flag.String("room", "", "WebRTC room URL (e.g. wrtc://example.ktalk.ru/my-room)")
 	password := flag.String("password", "", "Tunnel password / PSK")
-	srvMode := flag.String("mode", "all", "Server mode: all | turn_direct | turn_postgres | tcp_direct | sfu")
+	srvMode := flag.String("mode", "all", "Server mode: all | turn_direct | turn_postgres | sfu")
 	profile := flag.String("profile", "direct", "Network profile: direct | warp")
 	netMTU := flag.Int("mtu", 1400, "Base network MTU")
 	tunName := flag.String("tun", "wrtctun-srv", "Server TUN interface name (Linux)")
 	tunCIDR := flag.String("self-ip", "172.112.224.2/24", "Server TUN IP/CIDR")
 	udpListen := flag.String("udp-listen", ":51821", "Direct UDP listen addr for turn_direct mode")
 	jitsiListen := flag.String("jitsi-udp-listen", ":51823", "Direct UDP listen addr for turn_postgres (Jitsi) mode")
-	tcpListen := flag.String("tcp-listen", ":51822", "Direct TCP listen addr for tcp_direct mode")
 	webListen := flag.String("web-listen", ":8088", "Web dashboard & forwarding panel listen addr")
 	panelUser := flag.String("panel-user", "", "Web panel login username")
 	panelPass := flag.String("panel-pass", "", "Web panel login password (defaults to -password if empty)")
@@ -123,20 +122,6 @@ func main() {
 		}
 	}
 
-	var tcpSrv *tunnel.DirectTCPServer
-	if (mode == "all" || mode == "tcp_direct") && *tcpListen != "" {
-		tcpSrv, err = tunnel.NewDirectTCPServer(*tcpListen, *password, *netMTU, func(pkt []byte) {
-			if tunDev != nil {
-				_ = tunDev.WritePacket(pkt)
-			}
-		})
-		if err != nil {
-			log.Printf("[SERVER] Warning: direct TCP listen %s failed: %v", *tcpListen, err)
-		} else {
-			log.Printf("[SERVER] Direct TCP listener active on %s (mode=%s)", *tcpListen, mode)
-		}
-	}
-
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
@@ -159,9 +144,6 @@ func main() {
 					continue
 				}
 				if jitsiUdpSrv != nil && jitsiUdpSrv.SendToClient(pkt) {
-					continue
-				}
-				if tcpSrv != nil && tcpSrv.SendToClient(pkt) {
 					continue
 				}
 				if len(srvs) > 0 {
@@ -206,21 +188,11 @@ func main() {
 		jitsiUdpSrv.Run(ctx)
 		return
 	}
-	if mode == "tcp_direct" {
-		if tcpSrv == nil {
-			log.Fatal("[SERVER] tcp_direct mode requires direct TCP listener")
-		}
-		tcpSrv.Run(ctx)
-		return
-	}
 	if udpSrv != nil {
 		go udpSrv.Run(ctx)
 	}
 	if jitsiUdpSrv != nil {
 		go jitsiUdpSrv.Run(ctx)
-	}
-	if tcpSrv != nil {
-		go tcpSrv.Run(ctx)
 	}
 	var srvWg sync.WaitGroup
 	for _, s := range srvs {

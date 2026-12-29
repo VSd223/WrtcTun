@@ -93,6 +93,7 @@ func main() {
 	useTurn := flag.Bool("turn", false, "Enable TURN relay servers from XMPP extdisco")
 	turnProto := flag.String("turn-proto", "auto", "TURN transport in turn_direct: auto | udp | tcp | both")
 	turnBalance := flag.Bool("turn-balance", true, "Evenly distribute workers across all TURN servers")
+	turnFlowPin := flag.Bool("turn-flow-pin", false, "Pin flows per worker in SharedTunMux (experimental)")
 	insecureTLS := flag.Bool("insecure-tls", false, "Skip TLS certificate verification")
 	serverUDP := flag.String("server-udp", "", "Server UDP ip:port for turn_direct mode")
 	serverTCP := flag.String("server-tcp", "", "Server TCP ip:port for tcp_direct mode")
@@ -266,6 +267,7 @@ func main() {
 	cfg.DevicePass = *devicePass
 	cfg.TurnProto = *turnProto
 	cfg.TurnBalance = *turnBalance
+	cfg.TurnFlowPin = *turnFlowPin
 
 	if lowerMode == "ping-google" {
 		ms, pErr := tunnel.ProbePingGoogle(ctx, *roomURL, *password, *deviceID, *serverUDP, *serverTCP, *wrtcMode, cfg)
